@@ -39,7 +39,7 @@ function createHandoffService({
     return repo.update({ ...row, ...changes, updatedAt: now() });
   }
 
-  async function inbound(input, autoReply) {
+  async function inbound(input, autoReply, { acknowledgeHeld } = {}) {
     const settings = readConfig();
     if (!settings || !isLineId(input.userId) || input.userId === settings.operator ||
         !input.eventId || !Number.isFinite(input.eventTime) || input.eventTime <= 0) return autoReply();
@@ -61,6 +61,8 @@ function createHandoffService({
         const saved = await saveHistory({ ...input, userMessage: input.text, companyId: "takamura_ai", sourceType: "user_message" });
         if (!saved?.success) throw new Error("Cannot record input while human is responding");
         if (current.state === "replied") await write(current, { state: "human", replyKey: "", replyDraft: "", history: "" });
+        // A fixed offer receipt does not assign this conversation back to AI.
+        if (acknowledgeHeld) await acknowledgeHeld();
         return;
       }
 

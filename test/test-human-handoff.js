@@ -208,3 +208,47 @@ test("signed application webhook reaches the existing automated reply then hands
   assert.equal(f.rows[0].userId, person);
   assert.equal(f.pushes[0].to, supervisor);
 });
+
+test("flyer choices get a fixed receipt, including while the human owns the same conversation", async (t) => {
+  const { handleEvent } = require("../line/handler");
+  const { readOfferChoice } = require("../services/offerReceiptService");
+  const f = fixture();
+  const prior = handoffService.inbound;
+  handoffService.inbound = f.create().inbound;
+  t.after(() => { handoffService.inbound = prior; });
+  state.line.length = 0;
+  state.saved.length = 0;
+  const received = (id, text) => handleEvent({
+    type: "message", replyToken: id, webhookEventId: id, timestamp: 100,
+    source: { type: "user", userId: person }, message: { type: "text", text },
+  });
+
+  for (const [id, choice, raw] of [["select1", "①", "①"], ["select2", "②", "②です"], ["select3", "③", "③をお願いします"]]) {
+    await received(id, raw);
+    assert.match(state.line.at(-1).messages[0].text, new RegExp(`${choice}のご希望を受け付けました`));
+    if (id === "select1") {
+      assert.equal(f.rows[0].state, "pending");
+      assert.equal(f.pushes.length, 1);
+      assert.equal(f.pushes[0].to, supervisor);
+      const admin = f.create();
+      await admin.action(f.rows[0].id, "claim");
+      await admin.action(f.rows[0].id, "send", "高村からの手動返信");
+      assert.equal(f.rows[0].state, "replied");
+    } else {
+      assert.equal(f.rows[0].state, "human");
+      assert.equal(f.writes.at(-1).userMessage, raw);
+    }
+  }
+  assert.equal(f.pushes.length, 1);
+  assert.equal(state.line.length, 3);
+  assert.equal(state.saved.filter((row) => row.sourceType === "user_message").length, 1);
+  assert.deepEqual(state.saved.filter((row) => row.sourceType === "ai_reply").map((r) => r.companyId), [
+    "takamura_ai", "takamura_ai", "takamura_ai",
+  ]);
+  assert.equal(readOfferChoice("1"), null);
+  assert.equal(readOfferChoice("①と②を比較したい"), null);
+
+  await received("ordinary", "その後どうなりましたか？");
+  assert.equal(state.line.length, 3);
+  assert.equal(f.writes.at(-1).userMessage, "その後どうなりましたか？");
+});

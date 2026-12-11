@@ -24,6 +24,7 @@ const { processMessage } = require("../services/messageService/index");
 const { executeCommand } = require("../services/commandService");
 const lineSender = require("../modules/lineSender");
 const { handoffService } = require("../services/handoffService");
+const { readOfferChoice, sendOfferReceipt } = require("../services/offerReceiptService");
 
 log("📦 handler.js loaded:", new Date().toISOString());
 
@@ -216,13 +217,19 @@ async function handleEvent(event, ctx = {}) {
   if (event?.mode === "standby") return;
   const normal = () => handleEventCore(event, ctx);
   if (event?.type !== "message" || event.message?.type !== "text" || event.source?.type !== "user") return normal();
-  return handoffService.inbound({
+  const input = {
     botId: process.env.BOT_ID || "voice-ai-dashboard",
     userId: event.source.userId,
     eventId: String(event.webhookEventId || event.message.id || ""),
     eventTime: Number(event.timestamp),
     text: event.message.text,
-  }, normal);
+  };
+  const choice = readOfferChoice(input.text);
+  if (!choice || !input.userId) return handoffService.inbound(input, normal);
+  const receive = { ...input, choice, replyToken: event.replyToken };
+  return handoffService.inbound(input, () => sendOfferReceipt(receive), {
+    acknowledgeHeld: () => sendOfferReceipt({ ...receive, alreadyRecorded: true }),
+  });
 }
 
 module.exports = {
