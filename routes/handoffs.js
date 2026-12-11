@@ -25,10 +25,15 @@ function createHandoffRouter(service = handoffService, readConfig = config) {
   const router = express.Router();
   router.use((req, res, next) => {
     res.set("Cache-Control", "no-store");
-    res.set("Referrer-Policy", "no-referrer");
+    // Same-origin HTML form POSTs must send a non-null Origin for the guard below.
+    // Links to other origins still receive no Referer.
+    res.set("Referrer-Policy", "same-origin");
     const settings = readConfig();
     if (!settings) return res.sendStatus(404);
-    if (req.method === "POST" && req.get("origin") !== settings.origin) return res.sendStatus(403);
+    if (req.method === "POST" && req.get("origin") !== settings.origin) {
+      return res.status(403).send(frame("操作を受け付けられませんでした",
+        "<p>Chromeのアドレス欄から元の相談リンクを開き直し、もう一度操作してください。</p>"));
+    }
     if (req.method === "POST" && !req.is("application/x-www-form-urlencoded")) return res.sendStatus(415);
     next();
   });

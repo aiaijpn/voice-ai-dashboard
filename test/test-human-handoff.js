@@ -155,7 +155,10 @@ test("management UI requires credentials, escapes conversation text, and rejects
   const url = `http://127.0.0.1:${server.address().port}/operator/handoffs/${id}`;
   const Authorization = "Basic " + Buffer.from("fixture-user:fixture-pass").toString("base64");
   assert.equal((await fetch(url)).status, 401);
-  const page = await (await fetch(url, { headers: { Authorization } })).text();
+  const pageResponse = await fetch(url, { headers: { Authorization } });
+  // no-referrer makes a Chromium HTML form submit with Origin: null.
+  assert.equal(pageResponse.headers.get("referrer-policy"), "same-origin");
+  const page = await pageResponse.text();
   assert.match(page, /&lt;script&gt;/);
   assert.doesNotMatch(page, /<script>/);
   const send = (route, from, body = "") => fetch(url + "/" + route, {
@@ -163,6 +166,9 @@ test("management UI requires credentials, escapes conversation text, and rejects
     headers: { Authorization, Origin: from, "Content-Type": "application/x-www-form-urlencoded" }, body,
   });
   assert.equal((await send("claim", "https://unrelated.test")).status, 403);
+  const blocked = await send("claim", "null");
+  assert.equal(blocked.status, 403);
+  assert.match(await blocked.text(), /Chromeのアドレス欄から/);
   assert.equal(f.rows[0].state, "pending");
   assert.equal((await send("claim", origin)).status, 303);
   assert.equal((await send("send", origin, "message=fixture-reply&userId=" + other)).status, 303);
