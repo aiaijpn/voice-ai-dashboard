@@ -7,6 +7,7 @@ const COMPANY_ID = "takamura_ai";
 const CHOICES = ["①", "②", "③"];
 const CHOICE_TOKEN = /^([①②③1-3１-３])([\s\S]*)$/u;
 const SELECTION_ENDING = /^(?:\s*番)?(?:\s*(?:です|で(?:お願いします)?|お願いします|を希望(?:します)?|をお願いします))?[。！!]*$/u;
+const POLITE_SELECTION_ENDING = /^(?:\s*番)?\s*(?:で\s*)?(?:よろしく|宜しく)(?:\s*お願い(?:します|いたします)?)?[。！!]*$/u;
 const CONTEXT_SEPARATOR = /^[\s、,。.！!:：)）＋+]+/u;
 
 function parseOfferSelection(text) {
@@ -15,7 +16,7 @@ function parseOfferSelection(text) {
   const [, token, tail] = match;
   const choice = CHOICES[Number(token.normalize("NFKC")) - 1];
   const typed = /^[1-3１-３]$/u.test(token);
-  if (SELECTION_ENDING.test(tail)) return { choice, details: "", typed };
+  if (SELECTION_ENDING.test(tail) || POLITE_SELECTION_ENDING.test(tail)) return { choice, details: "", typed };
 
   // Unlike a circled choice, a typed digit can start a date, count or ordinary number.
   let details = tail.replace(/^\s*番(?=[\s、,。.!！:：)）]|です|でお願い|を希望|をお願い)/u, "")
