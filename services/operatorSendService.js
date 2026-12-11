@@ -68,6 +68,7 @@ async function sendOperatorMessage(input = {}) {
   if (!userId) return fail("userId is required");
   if (!message) return fail("message is required");
 
+  let delivered = false;
   try {
     /*
       ログ
@@ -95,6 +96,8 @@ async function sendOperatorMessage(input = {}) {
         lineResult: sendResult.data || null,
       });
     }
+
+    delivered = true;
 
     /*
       LINE送信成功
@@ -192,6 +195,7 @@ async function sendOperatorMessage(input = {}) {
         `message sent and admin history saved but ai_reply mirror save failed: ${aiReplyHistoryResult.message}`,
         {
           step: "saveConversationHistory",
+          delivered: true,
           botId,
           userId,
         }
@@ -230,6 +234,7 @@ async function sendOperatorMessage(input = {}) {
         botId,
         userId,
         status: status || null,
+        delivered,
         error: data || err?.message || String(err),
       }
     );

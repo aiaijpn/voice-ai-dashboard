@@ -17,7 +17,7 @@ const { validLineSignature } = require("./middleware/lineWebhookSignature");
 const app = express();
 const APP_ENV = String(process.env.APP_ENV || "production").trim() || "production";
 
-app.use("/api/operator", operatorProfileRoutes);
+app.use("/api/operator", basicAuth, require("./middleware/operatorOrigin"), operatorProfileRoutes);
 
 // 入口ログ（起動確認）
 log("🚀 SERVER BOOT: server.js is running");

@@ -1,243 +1,192 @@
 "use strict";
 
 const express = require("express");
-
-const { log, error: logError } = require("../utils/logger");
+const { randomUUID } = require("node:crypto");
 const { sendOperatorMessage } = require("../services/operatorSendService");
 const lineSender = require("../modules/lineSender");
-const { config: handoffConfig } = require("../services/handoffService");
+const { config: handoffConfig, handoffService } = require("../services/handoffService");
+const { getProfile, saveProfile } = require("../services/operatorProfileService");
+const { contacts, validContact, keyOf } = require("../repositories/operatorContacts");
+const origin = require("../middleware/operatorOrigin");
+const { esc, frame, field, message, contactLabel, pill, tones } = require("../views/operator");
 
-const router = express.Router();
-
-// =============================
-// Operator Panel（超簡易）
-// =============================
-router.get("/", (req, res) => {
-  const current = globalThis.OPERATOR_AI_TONE || "polite";
-
-  res.status(200).send(`<!doctype html>
-<html lang="ja">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Operator Panel</title>
-</head>
-<body style="font-family: system-ui; padding: 16px;">
-  <h2>Operator Panel（実験機）</h2>
-  ${handoffConfig() ? '<p><a href="/operator/handoffs">業務自動化相談の対応一覧</a></p>' : ""}
-
-  <div style="margin:12px 0; padding:12px; max-width:720px; background:#f6f8fa; border:1px solid #d0d7de; border-radius:8px;">
-    <div style="font-weight:700; margin-bottom:6px;">ADR-013C 反映済み</div>
-    <div style="font-size:14px; color:#444;">
-      operatorPanel route 分離済み。この画面は <b>routes/operatorPanel.js</b> から配信中です。
-    </div>
-  </div>
-
-  <h3>AI口調（テイスト）</h3>
-  <form method="POST" action="/operator/tone">
-    <select name="tone">
-      <option value="polite" ${current === "polite" ? "selected" : ""}>丁寧</option>
-      <option value="casual" ${current === "casual" ? "selected" : ""}>カジュアル</option>
-      <option value="sales" ${current === "sales" ? "selected" : ""}>営業寄り</option>
-      <option value="gentle" ${current === "gentle" ? "selected" : ""}>やさしい</option>
-    </select>
-    <button type="submit">口調変更</button>
-  </form>
-  <p style="color:#666;">現在: <b>${current}</b></p>
-
-  <hr/>
-
-  <h3>個別送信（ADR-009 対応）</h3>
-  <p style="color:#666;font-size:14px;">
-    userId を指定して送信し、送信成功時のみ conversation_history に admin_message として保存します
-  </p>
-  <form method="POST" action="/operator/send">
-    <div style="margin-bottom:8px;">
-      <input
-        type="text"
-        name="botId"
-        style="width:100%; max-width:720px;"
-        placeholder="botId 例: example_bot"
-      />
-    </div>
-    <div style="margin-bottom:8px;">
-      <input
-        type="text"
-        name="userId"
-        style="width:100%; max-width:720px;"
-        placeholder="userId 例: Uxxxxxxxxxxxxxxxx"
-      />
-    </div>
-    <textarea
-      name="message"
-      rows="6"
-      style="width:100%; max-width:720px;"
-      placeholder="送信メッセージ"
-    ></textarea>
-    <div style="margin-top:8px;">
-      <button type="submit">個別送信</button>
-    </div>
-  </form>
-
-  <hr/>
-
-  <h3>Broadcast送信（全員へ）</h3>
-  <p style="color:#666;font-size:14px;">
-    broadcast API は userId を返さないため、現在は conversation_history 保存対象外です
-  </p>
-  <form method="POST" action="/operator/broadcast">
-    <textarea name="message" rows="6" style="width:100%; max-width:720px;" placeholder="送信メッセージ"></textarea>
-    <div style="margin-top:8px;">
-      <button type="submit">送信</button>
-    </div>
-  </form>
-
-  <hr/>
-
-  <h3>Operatorプロフィール（M1）</h3>
-  <p style="color:#666;font-size:14px;">
-    AIが参照する人格文章（長文OK）
-  </p>
-
-  <textarea id="opProfileText"
-  rows="10"
-  style="width:100%;max-width:720px;font-size:16px;"
-  placeholder="例：話し方、価値観、売り方、禁止事項など"></textarea>
-
-  <br><br>
-
-  <button type="button" onclick="saveOperatorProfile()">
-    プロフィール保存
-  </button>
-
-  <p id="opProfileStatus" style="color:#666;font-size:12px;"></p>
-
-  <hr/>
-  <p style="color:#666; font-size:12px;">
-    ※実験機：broadcast は履歴保存なし／個別送信のみ ADR-009 対応
-  </p>
-
-<script>
-async function loadOperatorProfile(){
-  try{
-    const r = await fetch("/api/operator/profile");
-    const d = await r.json();
-
-    document.getElementById("opProfileText").value =
-      d.profile_text || "";
-
-    if(d.updated_at){
-      document.getElementById("opProfileStatus").innerText =
-      "updated : " + d.updated_at;
-    }
-
-  }catch(e){
-    document.getElementById("opProfileStatus").innerText =
-    "読み込み失敗";
-  }
+const base = "/operator";
+const clean = (value) => typeof value === "string" ? value.trim() : "";
+const pair = (value) => ({ botId: clean(value?.botId), userId: clean(value?.userId) });
+const text = (value) => clean(value?.message);
+const validMessage = (value) => value.length > 0 && value.length <= 5000;
+const maxRecipients = 20;
+const expiry = 10 * 60 * 1000;
+const back = '<a class="btn" href="/operator/messages">メッセージ画面へ</a>';
+const route = (fn) => (req, res, next) => Promise.resolve(fn(req,res)).catch(next);
+const page = (res, title, body, status = 200) => res.status(status).send(frame(title, body, "message"));
+const alert = (s) => `<p role="status" class="status">${esc(s)}</p>`;
+const contactFields = (r = {}) => field("Bot ID", "botId", r.botId) + field("LINEユーザーID", "userId", r.userId, 33);
+const lookupScript = `<script>
+const search = document.getElementById("contact-search"), choices = [...document.querySelectorAll(".choice")];
+const count = document.getElementById("contact-count");
+function showContacts() {
+  const term = search.value.trim().toLocaleLowerCase();
+  for (const row of choices) row.hidden = !row.firstElementChild.checked && !row.textContent.toLocaleLowerCase().includes(term);
+  count.textContent = choices.filter(row => row.firstElementChild.checked).length + "名を選択中";
 }
+search.addEventListener("input", showContacts);
+document.getElementById("selected-form").addEventListener("change", showContacts);
+</script>`;
 
-async function saveOperatorProfile(){
-  const text =
-    document.getElementById("opProfileText").value;
+function createOperatorRouter({
+  book = contacts, handoffs = handoffService, readHandoffConfig = handoffConfig,
+  readProfile = getProfile, send = sendOperatorMessage, broadcast = lineSender.sendBroadcast, now = Date.now,
+} = {}) {
+  const router = express.Router();
+  const pending = new Map();
+  router.use(origin);
 
-  document.getElementById("opProfileStatus").innerText =
-  "保存中...";
-
-  try{
-    const r = await fetch("/api/operator/profile",{
-      method:"POST",
-      headers:{
-        "Content-Type":"application/json"
-      },
-      body:JSON.stringify({
-        profile_text:text
-      })
-    });
-
-    await r.json();
-
-    document.getElementById("opProfileStatus").innerText =
-      "保存OK";
-
-  }catch(e){
-    document.getElementById("opProfileStatus").innerText =
-      "保存失敗";
-  }
-}
-
-window.onload = loadOperatorProfile;
-</script>
-
-  </body>
-</html>`);
-});
-
-router.post("/tone", (req, res) => {
-  const tone = String(req.body?.tone || "").trim();
-  if (!tone) return res.status(400).send("tone is required");
-  globalThis.OPERATOR_AI_TONE = tone;
-  log("🎛️ OPERATOR tone set:", tone);
-  return res.redirect("/operator");
-});
-
-// =============================
-// ADR-013D 個別送信 service 化
-// =============================
-router.post("/send", async (req, res) => {
-  const result = await sendOperatorMessage({
-    botId: req.body?.botId,
-    userId: req.body?.userId,
-    message: req.body?.message,
+  router.get("/", (req, res) => {
+    const tone = tones[globalThis.OPERATOR_AI_TONE] || tones.polite;
+    res.send(frame("相談対応", `<h2>相談対応</h2><p class="sub">まず、届いた相談と対応状況を確認。</p>
+    <section class="card lead"><small>受付・引き継ぎ</small><h3>業務自動化相談の対応一覧</h3>
+    <p class="sub">相談を確認し、担当者対応やAIへの切り替えを管理します。</p>
+    ${readHandoffConfig() ? '<a class="btn primary wide" href="/operator/handoffs">業務自動化相談の対応一覧 <span aria-hidden="true">›</span></a>' : '<p class="hint">相談対応一覧は未設定です。</p>'}</section>
+    <section class="card short"><div><h3>個別・選択送信</h3><p class="sub">宛先を名前で選ぶ</p></div><a class="btn" href="/operator/messages">送信画面へ ›</a></section>
+    <section class="card short"><div><h3>AIの口調</h3>${pill(tone)}</div><a class="btn" href="/operator/settings">設定を見る ›</a></section>`));
   });
 
-  if (!result.success) {
-    return res.status(500).send(result.message);
-  }
+  router.get("/settings", (req, res) => {
+    const current = globalThis.OPERATOR_AI_TONE || "polite";
+    const profile = readProfile();
+    res.send(frame("設定", `<h2>設定</h2><section class="card"><h3>AIの口調</h3>
+      <form method="post" action="/operator/tone"><label class="label">口調<select name="tone">${Object.entries(tones).map(([id,label]) =>
+        `<option value="${id}"${id === current ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+      <button type="submit">口調を変更</button></form></section>
+      <section class="card"><h3>オペレータープロフィール</h3><form id="profile">
+      <label class="label">AIが参照するプロフィール・方針<textarea id="profile-text" rows="8">${esc(profile.profile_text)}</textarea></label>
+      <button type="submit">プロフィール保存</button><p id="profile-status" role="status">${esc(profile.updated_at ? "最終更新 " + profile.updated_at : "")}</p></form></section>
+      <section class="card"><details><summary>開発情報</summary><p>ADR-013C · routes/operatorPanel.js</p></details></section>
+      <script>document.getElementById("profile").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const status=document.getElementById("profile-status"), button=e.currentTarget.querySelector("button");
+        button.disabled=true; status.textContent="保存中…";
+        try { const r=await fetch("/operator/profile",{method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({profile_text:document.getElementById("profile-text").value})});
+          if(!r.ok) throw Error(); status.textContent="保存しました。";
+        } catch { status.textContent="保存を確認できませんでした。"; } finally { button.disabled=false; }
+      });</script>`, "settings"));
+  });
+  router.post("/profile", (req, res) => {
+    if (typeof req.body?.profile_text !== "string") return res.sendStatus(400);
+    res.json(saveProfile(req.body.profile_text));
+  });
+  router.post("/tone", (req, res) => {
+    const tone = clean(req.body?.tone);
+    if (!Object.hasOwn(tones, tone)) return res.sendStatus(400);
+    globalThis.OPERATOR_AI_TONE = tone;
+    res.redirect(303, base + "/settings");
+  });
 
-  return res.redirect("/operator");
-});
-
-// =============================
-// Broadcast送信（全員へ）
-// ※ LINE broadcast API は userId を返さないため
-//    ADR-009 の per-user 履歴保存対象にはしない
-// =============================
-router.post("/broadcast", async (req, res) => {
-  const message = String(req.body?.message || "").trim();
-  if (!message) return res.status(400).send("message is required");
-
-  try {
-    log("========================================");
-    log("📣 OPERATOR broadcast requested");
-    log("⏱️  time:", new Date().toISOString());
-    log("📝 message length:", message.length);
-
-    const sendResult = await lineSender.sendBroadcast([
-      { type: "text", text: message },
-    ]);
-
-    if (!sendResult.success) {
-      return res.status(500).send(`broadcast failed: ${sendResult.message}`);
+  router.get("/messages", route(async (req, res) => {
+    const rows = await book.list().catch(() => null);
+    const source = req.query.handoff;
+    let target;
+    if (source !== undefined) {
+      if (!readHandoffConfig() || typeof source !== "string" || !/^[0-9a-f-]{36}$/i.test(source)) return res.sendStatus(404);
+      target = (await handoffs.list()).find((r) => r.id === source);
+      if (!target || !validContact(target)) return res.sendStatus(404);
     }
+    const available = rows?.slice().sort((a,b) => a.alias.localeCompare(b.alias, "ja")) || [];
+    const selected = available.find((r) => target && keyOf(r) === keyOf(target));
+    const edit = available.find((r) => keyOf(r) === req.query.edit);
 
-    log("✅ OPERATOR broadcast LINE success", {
-      lineResult: sendResult.data || null,
-    });
+    const choice = (r) => `<label class="choice"><input type="checkbox" name="recipient" value="${esc(keyOf(r))}"${r === selected ? " checked" : ""}>
+      <span>${esc(r.alias)}<small>${esc(r.botId)} · …${esc(r.userId.slice(-6))}</small></span></label>`;
+    return page(res, "メッセージ", `<style>.choice[hidden]{display:none}</style><h2>メッセージ</h2>
+      ${req.query.saved === "1" ? alert("宛先帳に保存しました。") : ""}
+      ${target ? alert("相談者の宛先をセットしました。引き継ぎ中の正式な返信には相談詳細の返信欄を使ってください。") : ""}
+      <section class="card lead"><h3>宛先を名前で選ぶ</h3><p class="sub">1人なら個別送信。複数なら選択した人それぞれに送ります。</p>
+      ${available.length ? `<label class="label">名前・Bot ID・ID末尾で検索<input id="contact-search" type="search"></label>
+      <form id="selected-form" method="post" action="/operator/selected"><p id="contact-count" class="sub" aria-live="polite">${selected ? 1 : 0}名を選択中</p>
+      <div class="choices">${available.map(choice).join("")}</div>${message()}<button class="primary">送信内容を確認</button></form>${lookupScript}` :
+      `<p class="sub">${rows ? "まだ宛先が登録されていません。下の宛先帳から名前を付けてください。" : "宛先帳を読み込めません。時間をおいて開き直してください。"}</p>`}</section>
+      <section class="card" id="address-book"><details${target || edit ? " open" : ""}><summary>宛先帳に名前を登録・変更</summary>
+      <p class="sub">管理用の呼び名です。相手には送信されません。同じBot IDとユーザーIDで登録すると名前を更新します。</p>
+      <form method="post" action="/operator/contacts">${contactFields(edit || target)}${field("呼び名", "alias", (edit || selected)?.alias, 80)}
+      <input type="hidden" name="source" value="${esc(target?.id)}"><button>宛先帳に保存</button></form>
+      ${available.length ? '<ul class="contacts-list">' + available.map((r) =>
+        '<li><a href="/operator/messages?edit=' + encodeURIComponent(keyOf(r)) + '#address-book">' + esc(contactLabel(r)) + ' の名前を編集</a></li>').join("") + "</ul>" : ""}</details></section>
+      <section class="card"><details${target && !selected ? " open" : ""}><summary>LINE IDを入力して個別送信</summary>
+      <form method="post" action="/operator/send">${contactFields(target)}${message()}<button>送信内容を確認</button></form></details></section>
+      <section class="card warning"><details><summary>全員配信（Broadcast）</summary><p class="sub">選択送信とは別です。個別の会話履歴には保存されません。</p>
+      <form method="post" action="/operator/broadcast">${message()}<button>全員配信の内容を確認</button></form></details></section>`);
+  }));
 
-    log(
-      "ℹ️  OPERATOR broadcast history skip: LINE broadcast API has no per-user ids"
-    );
+  router.post("/contacts", route(async (req, res) => {
+    const who = pair(req.body);
+    const alias = clean(req.body?.alias);
+    if (!validContact(who) || !alias || alias.length > 80) return page(res, "入力を確認", alert("Bot ID、LINEユーザーID、呼び名を確認してください。") + back, 400);
+    await book.save({ ...who, alias });
+    const source = clean(req.body?.source);
+    return res.redirect(303, base + "/messages?saved=1" + (/^[0-9a-f-]{36}$/i.test(source) ? "&handoff=" + encodeURIComponent(source) : ""));
+  }));
 
-    return res.redirect("/operator");
-  } catch (err) {
-    const status = err?.response?.status;
-    const data = err?.response?.data;
-    logError("❌ OPERATOR broadcast failed:", status, data || err?.message || err);
-    return res
-      .status(500)
-      .send(`broadcast failed: ${status || ""} ${JSON.stringify(data || {})}`);
+  function confirm(req, res, mode, targets) {
+    const value = text(req.body);
+    if (!validMessage(value)) return page(res, "入力を確認", alert("メッセージを1〜5000文字で入力してください。") + back, 400);
+    for (const [id, entry] of pending) if (entry.until <= now()) pending.delete(id);
+    if (pending.size >= 200) return page(res, "送信確認", alert("確認画面が多すぎます。時間をおいてやり直してください。") + back, 429);
+    const id = randomUUID();
+    pending.set(id, { until: now() + expiry, mode, targets, value });
+    const label = mode === "all" ? "全員配信" : "送信先 " + targets.length + "名";
+    return page(res, "送信確認", `<h2>送信確認</h2><section class="card ${mode === "all" ? "warning" : "lead"}">
+      <h3>${label}</h3>${mode === "all" ? "<p>LINE公式の全員配信です。</p>" :
+        "<ul>" + targets.map((r) => "<li>" + esc(contactLabel(r)) + "</li>").join("") + "</ul>"}
+      <h3>メッセージ</h3><pre>${esc(value)}</pre><form method="post" action="/operator/confirm">
+      <input type="hidden" name="id" value="${id}"><button class="primary">${mode === "all" ? "全員に配信する" : targets.length + "名に送信する"}</button></form>
+      <p><a href="/operator/messages">送信せず戻る</a></p></section>`);
   }
-});
 
-module.exports = router;
+  router.post("/send", route(async (req, res) => {
+    const who = pair(req.body);
+    if (!validContact(who)) return page(res, "入力を確認", alert("Bot IDとLINEユーザーIDを確認してください。") + back, 400);
+    const rows = await book.list().catch(() => []);
+    return confirm(req, res, "direct", [rows.find((r) => keyOf(r) === keyOf(who)) || who]);
+  }));
+  router.post("/selected", route(async (req, res) => {
+    const raw = req.body?.recipient;
+    const ids = [...new Set(Array.isArray(raw) ? raw : typeof raw === "string" ? [raw] : [])];
+    if (!ids.length || ids.length > maxRecipients || ids.some((id) => typeof id !== "string")) return page(res, "送信先を確認", alert("宛先を1〜20名選んでください。") + back, 400);
+    const byId = new Map((await book.list()).map((r) => [keyOf(r),r]));
+    const targets = ids.map((id) => byId.get(id));
+    if (targets.some((r) => !r || !validContact(r))) return page(res, "送信先を確認", alert("登録済みの宛先を選び直してください。") + back, 400);
+    if (new Set(targets.map((r) => r.userId.toLowerCase())).size !== targets.length) return page(res, "送信先を確認", alert("同じLINEユーザーが含まれています。どちらか一方を選んでください。") + back, 400);
+    return confirm(req, res, "direct", targets);
+  }));
+  router.post("/broadcast", (req, res) => confirm(req, res, "all", []));
+  router.post("/confirm", route(async (req, res) => {
+    const id = clean(req.body?.id);
+    const job = pending.get(id);
+    pending.delete(id);
+    if (!job || job.until <= now()) return page(res, "送信確認", alert("確認画面が期限切れか、すでに実行されています。結果が不明な場合は再送せず、履歴を確認してください。") + back, 409);
+    if (job.mode === "all") {
+      const result = await broadcast([{type:"text", text:job.value}]).catch(() => null);
+      return page(res, "配信結果", alert(result?.success ? "全員配信をLINEが受け付けました。" :
+        "全員配信の受付を確認できません。再送する前に配信状況を確認してください。") + back, result?.success ? 200 : 502);
+    }
+    const reports = [];
+    for (const r of job.targets) {
+      const result = await send({ botId: r.botId, userId: r.userId, message: job.value, retryKey: randomUUID() }).catch(() => null);
+      const label = result?.success ? "LINE受付済み" : result?.data?.delivered ?
+        "LINE受付済み・履歴保存に失敗（再送不要）" : "LINE受付を確認できません（再送前に要確認）";
+      reports.push({ who: contactLabel(r), label, ok: Boolean(result?.success) });
+    }
+    return page(res, "送信結果", `<h2>送信結果</h2><p>受付・履歴保存を確認 ${reports.filter((r) => r.ok).length} / ${reports.length}名</p>
+    <ul>${reports.map((r) => `<li>${esc(r.who)} — ${esc(r.label)}</li>`).join("")}</ul>${back}`);
+  }));
+
+  router.use((err, req, res, next) => {
+    console.error("operator: operation could not be confirmed");
+    page(res, "処理を確認", alert("操作の完了を確認できませんでした。保存・送信済みか確認してからやり直してください。") + back, 503);
+  });
+  return router;
+}
+module.exports = createOperatorRouter();
+module.exports.createOperatorRouter = createOperatorRouter;
