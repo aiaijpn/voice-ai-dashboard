@@ -23,7 +23,7 @@ const { processMessage } = require("../services/messageService/index");
 const { executeCommand } = require("../services/commandService");
 const { getCommandState } = require("../services/commandStateService");
 const lineSender = require("../modules/lineSender");
-const { handoffService } = require("../services/handoffService");
+const { handoffService, dashboardCommand } = require("../services/handoffService");
 const { parseOfferSelection, sendOfferReceipt } = require("../services/offerReceiptService");
 
 log("📦 handler.js loaded:", new Date().toISOString());
@@ -194,7 +194,16 @@ const handleEventCore = async (event, ctx = {}) => {
 async function handleEvent(event, ctx = {}) {
   if (event?.mode === "standby") return;
   const normal = () => handleEventCore(event, ctx);
-  if (event?.type !== "message" || event.message?.type !== "text" || event.source?.type !== "user") return normal();
+  if (event?.type !== "message" || event.message?.type !== "text") return normal();
+  const dashboard = dashboardCommand(event.message.text, event.source);
+  if (dashboard) {
+    if (dashboard.replyText && event.replyToken) {
+      const sent = await lineSender.sendReply(event.replyToken, [{ type: "text", text: dashboard.replyText }]);
+      if (sent?.success && event.message.markAsReadToken) await lineSender.markAsRead(event.message.markAsReadToken);
+    }
+    return;
+  }
+  if (event.source?.type !== "user") return normal();
   const input = {
     botId: process.env.BOT_ID || "voice-ai-dashboard",
     userId: event.source.userId,

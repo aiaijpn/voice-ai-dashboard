@@ -23,6 +23,15 @@ function config(env = process.env) {
   }
 }
 
+function dashboardCommand(text, source) {
+  if (!/^[＊*](?:[ \t　]*ダッシュボード)?$/u.test(String(text ?? "").trim())) return null;
+  const settings = config();
+  if (!settings || source?.type !== "user" || source.userId !== settings.operator) {
+    return { replyText: "" };
+  }
+  return { replyText: `栄一ツールの管理ダッシュボード\n${settings.origin}/operator\n\n「業務自動化相談の対応一覧」から引き継ぎを解除できます。` };
+}
+
 function createHandoffService({
   repo = repository, getHistory = history.getConversationHistory,
   saveHistory = history.saveConversationHistory, push = sendPush,
@@ -101,7 +110,8 @@ function createHandoffService({
         await write(row, { state: "human" });
         return { ok: true };
       }
-      if (verb === "release" && row.state === "replied") {
+      if ((verb === "release" && row.state === "replied") ||
+          (verb === "unclaim" && row.state === "human")) {
         await write(row, { state: "closed" });
         return { ok: true };
       }
@@ -145,4 +155,4 @@ function createHandoffService({
   return { inbound, list: () => repo.list(), detail, action };
 }
 
-module.exports = { config, createHandoffService, handoffService: createHandoffService() };
+module.exports = { config, dashboardCommand, createHandoffService, handoffService: createHandoffService() };

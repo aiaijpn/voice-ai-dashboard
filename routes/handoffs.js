@@ -3,7 +3,7 @@
 const express = require("express");
 const { config, handoffService } = require("../services/handoffService");
 
-const labels = { pending: "未対応", human: "引き継ぎ中", replied: "返信済み", closed: "返信済み・AI再開" };
+const labels = { pending: "未対応", human: "引き継ぎ中", replied: "返信済み", closed: "引き継ぎ終了・AI再開" };
 const notice = { pending: "未確認", sent: "送信済み", failed: "送信失敗" };
 const escape = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -62,7 +62,11 @@ function createHandoffRouter(service = handoffService, readConfig = config) {
         pending: `<form method="post" action="${url}/claim"><button>引き継ぐ（この相手のAI返信を止める）</button></form>`,
         human: `<form method="post" action="${url}/send"><label>相談者への返信
           <textarea name="message" rows="4" required maxlength="5000">${escape(row.replyDraft)}</textarea></label>
-          <button>この相談者にLINE返信する</button></form>`,
+          <button>この相談者にLINE返信する</button></form>
+          <form method="post" action="${url}/unclaim">
+            <p>この操作では相手にLINEを送りません。次の新着メッセージからAI返信を再開します。</p>
+            <button>返信せず引き継ぎを解除する</button>
+          </form>`,
         replied: `<form method="post" action="${url}/release"><button>この相手のAI返信を再開する</button></form>`,
       };
       res.send(frame("相談内容", `<p><a href="${base}">相談一覧</a></p>
@@ -75,7 +79,7 @@ function createHandoffRouter(service = handoffService, readConfig = config) {
   router.post("/:id/:verb", async (req, res, next) => {
     try {
       const { id, verb } = req.params;
-      if (!validId(id) || !["claim", "send", "release"].includes(verb)) return res.sendStatus(404);
+      if (!validId(id) || !["claim", "send", "release", "unclaim"].includes(verb)) return res.sendStatus(404);
       const result = await service.action(id, verb, req.body?.message);
       if (!result.ok) {
         return res.status(result.code).send(frame("未完了", `<p>${escape(result.message)}</p><a href="${base}/${encodeURIComponent(id)}">相談に戻る</a>`));
