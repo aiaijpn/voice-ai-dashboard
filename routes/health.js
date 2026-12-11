@@ -21,6 +21,7 @@ router.get("/healthz", (req, res) => {
     time: new Date().toISOString(),
     appEnv,
     operatorDashboard: "user-history-v1",
+    operatorNotification: "one-shot-v1",
   });
 });
 

@@ -63,6 +63,7 @@ function createOperatorRouter({
       <section class="card"><h3>オペレータープロフィール</h3><form id="profile">
       <label class="label">AIが参照するプロフィール・方針<textarea id="profile-text" rows="8">${esc(profile.profile_text)}</textarea></label>
       <button type="submit">プロフィール保存</button><p id="profile-status" role="status">${esc(profile.updated_at ? "最終更新 " + profile.updated_at : "")}</p></form></section>
+      <section class="card"><a class="btn" href="/operator/notifications">自分宛て通知の使い方</a></section>
       <section class="card"><details><summary>開発情報</summary><p>ADR-013C · routes/operatorPanel.js</p></details></section>
       <script>document.getElementById("profile").addEventListener("submit", async (e) => {
         e.preventDefault();
