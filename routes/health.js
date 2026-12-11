@@ -20,7 +20,7 @@ router.get("/healthz", (req, res) => {
     ok: true,
     time: new Date().toISOString(),
     appEnv,
-    operatorDashboard: "contacts-v1",
+    operatorDashboard: "user-history-v1",
   });
 });
 
