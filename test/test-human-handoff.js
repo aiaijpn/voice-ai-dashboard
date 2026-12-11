@@ -269,6 +269,74 @@ test("offer choice accepts all nine digit forms and does not accept arbitrary nu
   }
 });
 
+test("a choice followed by an information exchange request is acknowledged and handed off", async (t) => {
+  const { handleEvent } = require("../line/handler");
+  const f = fixture();
+  const original = handoffService.inbound;
+  handoffService.inbound = f.create().inbound;
+  t.after(() => { handoffService.inbound = original; });
+  for (const key of ["line", "saved", "read", "ai"]) state[key].length = 0;
+  // Synthetic text in the reported shape: circled choice with no space, then two lines.
+  const text = "③先日のご訪問、ありがとうございました。\nまた情報交換をお願いしたいです。";
+  const receive = (id, message) => handleEvent({
+    type: "message", replyToken: id, webhookEventId: id, timestamp: 101,
+    source: { type: "user", userId: person },
+    message: { type: "text", text: message, markAsReadToken: `read-${id}` },
+  });
+
+  await receive("offer-with-message", text);
+  await receive("offer-with-message", text);
+  await receive("offer-follow-up", "3、別の日程もご相談したいです。");
+  assert.equal(state.line.length, 2);
+  assert.match(state.line[0].messages[0].text, /③のご希望を受け付けました/);
+  assert.match(state.line[0].messages[0].text, /情報交換のお声がけをありがとうございます/);
+  assert.match(state.line[1].messages[0].text, /日程のご相談も承りました/);
+  for (const { messages } of state.line) {
+    assert.doesNotMatch(messages[0].text, /テーマ無し|協賛企業から選択/);
+  }
+  assert.deepEqual(state.read, ["read-offer-with-message", "read-offer-follow-up"]);
+  assert.equal(state.saved[0].userMessage, text);
+  assert.equal(state.saved[0].companyId, "takamura_ai");
+  assert.equal(state.ai.length, 0);
+  assert.equal(f.rows.length, 1);
+  assert.equal(f.pushes.length, 1);
+  assert.equal(f.pushes[0].to, supervisor);
+  assert.doesNotMatch(f.pushes[0].messages[0].text, /情報交換|ご訪問/);
+});
+
+test("only an unambiguous choice can start an offer with extra text", () => {
+  const { readOfferChoice } = require("../services/offerReceiptService");
+  for (const [raw, choice] of [
+    ["③早速ですが、来月のお話です。", "③"],
+    ["1) この作業について話したいです", "①"],
+    ["２番、こちらでお願いします", "②"],
+    ["3です。改めてお話させてください。", "③"],
+    ["③\nまたお話ししたいです", "③"],
+  ]) assert.equal(readOfferChoice(raw), choice, raw);
+  for (const raw of ["①と②を比較したい", "③、②も気になります", "③です。②も", "③ではなく②", "③の料金は？", "3+2は？", "3.5万円", "3 件あります", "3月に相談したい"]) {
+    assert.equal(readOfferChoice(raw), null, raw);
+  }
+});
+
+test("a normal LINE reply hides the internal no-topic banner without changing the reply body", async (t) => {
+  const { handleEvent } = require("../line/handler");
+  const f = fixture();
+  const original = handoffService.inbound;
+  handoffService.inbound = f.create().inbound;
+  t.after(() => { handoffService.inbound = original; });
+  state.line.length = 0;
+  state.read.length = 0;
+  await handleEvent({
+    type: "message", replyToken: "ordinary-message", webhookEventId: "ordinary-message", timestamp: 101,
+    source: { type: "user", userId: other },
+    message: { type: "text", text: "こんばんは！", markAsReadToken: "read-ordinary" },
+  });
+  assert.equal(state.line.length, 1);
+  assert.equal(state.line[0].messages[0].text, "詳細を教えてください。");
+  assert.deepEqual(state.read, ["read-ordinary"]);
+  assert.equal(f.pushes.length, 0);
+});
+
 test("typed number still selects the existing numbered company menu when one is pending", async (t) => {
   const { handleEvent } = require("../line/handler");
   const { setPendingThemeConfirm, getCommandState } = require("../services/commandStateService");

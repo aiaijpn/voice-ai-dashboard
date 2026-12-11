@@ -24,7 +24,7 @@ const { executeCommand } = require("../services/commandService");
 const { getCommandState } = require("../services/commandStateService");
 const lineSender = require("../modules/lineSender");
 const { handoffService } = require("../services/handoffService");
-const { readOfferChoice, usesNumericOfferChoice, sendOfferReceipt } = require("../services/offerReceiptService");
+const { parseOfferSelection, sendOfferReceipt } = require("../services/offerReceiptService");
 
 log("📦 handler.js loaded:", new Date().toISOString());
 
@@ -32,6 +32,8 @@ log("📦 handler.js loaded:", new Date().toISOString());
  * LINEアクセストークン
  */
 const CHANNEL_ACCESS_TOKEN = process.env.CHANNEL_ACCESS_TOKEN;
+// The no-topic marker is routing metadata, not part of a customer-facing LINE reply.
+const INTERNAL_NO_TOPIC_LINE = /^[ 	　]*【テーマ無し】(?:[ 	　]*⇒[ 	　]*協賛企業から選択)?[ 	　]*(?:\r?\n|$)/gmu;
 
 log("🔧 ENV CHECK (handler)");
 log(" - CHANNEL_ACCESS_TOKEN:", CHANNEL_ACCESS_TOKEN ? "OK" : "MISSING");
@@ -143,7 +145,7 @@ const handleEventCore = async (event, ctx = {}) => {
     /**
      * AI返信
      */
-    const replyText = result?.data?.replyText || "受信しました";
+    const replyText = String(result?.data?.replyText || "").replace(INTERNAL_NO_TOPIC_LINE, "").trim() || "受信しました";
 
     log(`🧩 [${rid}] service result message=`, result.message);
     log(`🧩 [${rid}] service replyText=`, replyText);
@@ -200,11 +202,11 @@ async function handleEvent(event, ctx = {}) {
     eventTime: Number(event.timestamp),
     text: event.message.text,
   };
-  const choice = readOfferChoice(input.text);
-  if (!choice || !input.userId) return handoffService.inbound(input, normal);
-  const receive = { ...input, choice, replyToken: event.replyToken, markAsReadToken: event.message.markAsReadToken };
+  const selection = parseOfferSelection(input.text);
+  if (!selection || !input.userId) return handoffService.inbound(input, normal);
+  const receive = { ...input, ...selection, replyToken: event.replyToken, markAsReadToken: event.message.markAsReadToken };
   return handoffService.inbound(input, async () => {
-    if (usesNumericOfferChoice(input.text)) {
+    if (selection.typed && !selection.details) {
       const state = await getCommandState({ botId: input.botId, userId: input.userId });
       // Keep bare numbers reserved while a different numbered menu is awaiting a choice.
       if (Array.isArray(state?.data?.pendingThemeConfirm?.candidates) &&
