@@ -106,7 +106,7 @@ app.post("/webhook", async (req, res) => {
         log(
           `➡️  [${rid}] handleEvent start idx=${idx} type=${ev.type} msgType=${ev.message?.type}`
         );
-        if (!consumeCommand(ev, verified)) await handleEvent(ev, { tone });
+        if (!await consumeCommand(ev, verified)) await handleEvent(ev, { tone });
         log(`✅ [${rid}] handleEvent done  idx=${idx}`);
       })
     );
