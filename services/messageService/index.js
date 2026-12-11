@@ -161,6 +161,10 @@ const {
 } = require("../commandStateService");
 const { runConversationEngine } = require("../conversationEngine");
 const {
+  SWITCH_KIND,
+  classifyConsultationIntake,
+} = require("../companyThemePolicy/consultationIntake");
+const {
   matchCompanyTheme,
   handlePendingThemeConfirm,
   buildThemeConfirmReply,
@@ -310,20 +314,44 @@ async function processMessage(context = {}) {
       ? commandStateResult.data
       : { currentEngine: "v35", currentTheme: "", pendingThemeConfirm: null };
 
-    let skipThemeMatch = false;
+    const currentEngine = String(commandState.currentEngine || "v35").trim().toLowerCase();
+    let forcedTheme = String(commandState.currentTheme || "").trim();
+    let engineUserMessage = userMessage;
+    const intake = classifyConsultationIntake(userMessage, forcedTheme);
+    let skipThemeMatch = Boolean(intake);
+    const pending = commandState.pendingThemeConfirm;
+
+    if (currentEngine !== "off" && intake?.action === "confirm-switch") {
+      await setPendingThemeConfirm({
+        botId: bot_id,
+        userId,
+        pendingThemeConfirm: {
+          kind: SWITCH_KIND,
+          fromTheme: forcedTheme,
+          companyId: intake.companyId,
+          originalText: userMessage,
+        },
+      });
+    } else if (currentEngine !== "off" && intake?.action === "accept" && pending) {
+      await clearPendingThemeConfirm({ botId: bot_id, userId });
+    }
 
     if (
-      commandState.pendingThemeConfirm &&
-      Array.isArray(commandState.pendingThemeConfirm.candidates)
+      !intake && pending &&
+      (pending.kind === SWITCH_KIND
+        ? currentEngine !== "off" && forcedTheme === pending.fromTheme
+        : Array.isArray(pending.candidates))
     ) {
       const pendingResult = await handlePendingThemeConfirm({
         userMessage,
-        pendingThemeConfirm: commandState.pendingThemeConfirm,
+        pendingThemeConfirm: pending,
         botId: bot_id,
         userId,
       });
 
-      if (pendingResult?.handled) {
+      if (pendingResult?.acceptedSwitch) {
+        ({ companyId: forcedTheme, originalText: engineUserMessage } = pendingResult.acceptedSwitch);
+      } else if (pendingResult?.handled) {
         return success(
           {
             replyText: pendingResult.replyText,
@@ -337,8 +365,6 @@ async function processMessage(context = {}) {
 
       skipThemeMatch = true;
     }
-
-    const forcedTheme = String(commandState.currentTheme || "").trim();
 
     if (!forcedTheme && !skipThemeMatch) {
       const themeMatchResult = await matchCompanyTheme({ userMessage });
@@ -377,9 +403,9 @@ async function processMessage(context = {}) {
       rid,
       bot_id,
       userId,
-      userMessage,
+      userMessage: engineUserMessage,
       conversationHistory,
-      currentEngine: commandState.currentEngine || "v35",
+      currentEngine,
       forcedTheme,
     });
 
@@ -458,7 +484,7 @@ async function processMessage(context = {}) {
     await saveConversationHistory({
       botId: bot_id,
       userId,
-      userMessage,
+      userMessage: engineUserMessage,
       sourceType: "user_message",
       companyId: finalCompanyId,
     });

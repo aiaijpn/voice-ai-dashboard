@@ -15,6 +15,10 @@
 const { success, fail } = require("../../utils/serviceResponse");
 const { runV35 } = require("../v35");
 const { runV37 } = require("../v37");
+const {
+  classifyConsultationIntake,
+  buildConsultationIntakeReply,
+} = require("../companyThemePolicy/consultationIntake");
 
 function getEngineVersion(params = {}) {
   const fromParams = String(params.currentEngine || "").trim().toLowerCase();
@@ -53,6 +57,14 @@ async function runConversationEngine(params = {}) {
           isConversationContinuing: false,
         },
         "conversation engine ok: off"
+      );
+    }
+
+    const intake = classifyConsultationIntake(params.userMessage, params.forcedTheme);
+    if (intake) {
+      return success(
+        normalizeEngineData(buildConsultationIntakeReply(intake)),
+        `consultation intake: ${intake.action}`
       );
     }
 
