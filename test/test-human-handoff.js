@@ -107,6 +107,30 @@ test("uncertain send can be deliberately retried with same key, not new wording"
   assert.equal(f.manual[0].retryKey, f.manual[1].retryKey);
 });
 
+test("canceling a claimed handoff sends no LINE message and resumes only the next inbound for that user", async () => {
+  const f = fixture();
+  const s = f.create();
+  await s.inbound(newEvent("other-ticket", { userId: other }), f.auto);
+  await s.inbound(newEvent("claimed-ticket"), f.auto);
+  const [otherTicket, ticket] = f.rows;
+  assert.equal((await s.action(ticket.id, "unclaim")).code, 409);
+  await s.action(otherTicket.id, "claim");
+  await s.action(ticket.id, "claim");
+  assert.equal((await s.action(ticket.id, "release")).code, 409);
+  await s.inbound(newEvent("unanswered"), () => assert.fail("AI should remain paused"));
+  assert.deepEqual(await s.action(ticket.id, "unclaim"), { ok: true });
+  assert.equal(f.rows[1].state, "closed");
+  assert.equal(f.rows[0].state, "human");
+  assert.equal(f.manual.length, 0);
+  assert.equal(f.pushes.length, 2);
+  assert.equal(f.replies.length, 2);
+  assert.equal(f.writes.length, 1);
+  assert.equal((await s.action(ticket.id, "unclaim")).code, 409);
+  await s.inbound(newEvent("old-webhook"), () => assert.fail("Do not replay older messages"));
+  await s.inbound(newEvent("new-webhook", { eventTime: 101 }), () => f.auto(""));
+  assert.equal(f.replies.length, 3);
+});
+
 test("LINE accepted but history error is visible without sending again", async () => {
   const f = fixture({ reply: () => ({ success: false, data: { delivered: true } }) });
   const s = f.create();
@@ -171,8 +195,89 @@ test("management UI requires credentials, escapes conversation text, and rejects
   assert.match(await blocked.text(), /Chromeのアドレス欄から/);
   assert.equal(f.rows[0].state, "pending");
   assert.equal((await send("claim", origin)).status, 303);
+  const claimed = await (await fetch(url, { headers: { Authorization } })).text();
+  assert.match(claimed, /返信せず引き継ぎを解除する/);
+  assert.equal((await send("unclaim", "https://unrelated.test")).status, 403);
+  assert.equal(f.rows[0].state, "human");
   assert.equal((await send("send", origin, "message=fixture-reply&userId=" + other)).status, 303);
   assert.equal(f.manual[0].userId, person);
+  assert.equal((await send("unclaim", origin)).status, 409);
+  assert.equal((await send("release", origin)).status, 303);
+  await s.inbound(newEvent("other-to-unclaim", { userId: other }), f.auto);
+  const otherId = f.rows.at(-1).id;
+  await s.action(otherId, "claim");
+  const unclaimUrl = `http://127.0.0.1:${server.address().port}/operator/handoffs/${otherId}/unclaim`;
+  const unclaim = (authorization) => fetch(unclaimUrl, {
+    method: "POST", redirect: "manual",
+    headers: { ...(authorization ? { Authorization: authorization } : {}), Origin: origin,
+      "Content-Type": "application/x-www-form-urlencoded" }, body: "",
+  });
+  assert.equal((await unclaim()).status, 401);
+  assert.equal(f.rows.at(-1).state, "human");
+  assert.equal((await unclaim(Authorization)).status, 303);
+  const unclaimed = await (await fetch(unclaimUrl.replace(/\/unclaim$/, ""), { headers: { Authorization } })).text();
+  assert.match(unclaimed, /引き継ぎ終了・AI再開/);
+  assert.doesNotMatch(unclaimed, /返信済み|この相談者にLINE返信する/);
+  assert.equal(f.manual.length, 1);
+});
+
+test("the hidden dashboard URL is sent only to the operator's direct LINE chat", async (t) => {
+  const { handleEvent } = require("../line/handler");
+  const settings = { HANDOFF_ENABLED: "true", LINE_CHANNEL_SECRET: "fixture-secret",
+    BASIC_USER: "owner", BASIC_PASS: "fixture-password", HANDOFF_OPERATOR_LINE_ID: supervisor,
+    HANDOFF_PUBLIC_URL: origin };
+  for (const [key, value] of Object.entries(settings)) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+  }
+  const prior = handoffService.inbound;
+  handoffService.inbound = () => assert.fail("hidden management commands must not enter the conversation flow");
+  t.after(() => { handoffService.inbound = prior; });
+  for (const key of ["line", "saved", "read", "ai"]) state[key].length = 0;
+  const receive = (id, text, userId = supervisor, type = "user", mode = "active") => handleEvent({
+    type: "message", mode, replyToken: id, webhookEventId: id, timestamp: 101,
+    source: { type, userId }, message: { type: "text", text, markAsReadToken: `read-${id}` },
+  });
+  await receive("operator-star", "＊");
+  await receive("operator-named", "*ダッシュボード");
+  await receive("visitor", "＊ダッシュボード", person);
+  await receive("group", "＊", supervisor, "group");
+  await receive("standby", "＊", supervisor, "user", "standby");
+  process.env.HANDOFF_ENABLED = "false";
+  await receive("disabled", "＊");
+  assert.deepEqual(state.line.map(r => r.token), ["operator-star", "operator-named"]);
+  for (const { messages } of state.line) {
+    assert.equal(messages.length, 1);
+    assert.match(messages[0].text, /https:\/\/example\.test\/operator(?:\s|$)/);
+    assert.doesNotMatch(messages[0].text, /fixture-password/);
+  }
+  assert.deepEqual(state.read, ["read-operator-star", "read-operator-named"]);
+  assert.deepEqual(state.saved, []);
+  assert.deepEqual(state.ai, []);
+
+  process.env.HANDOFF_ENABLED = "true";
+  const app = require("../server");
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  t.after(() => { server.closeAllConnections(); return new Promise((resolve) => server.close(resolve)); });
+  const host = `http://127.0.0.1:${server.address().port}`;
+  const body = JSON.stringify({ events: [{
+    type: "message", replyToken: "signed-operator", webhookEventId: "signed-operator", timestamp: 101,
+    source: { type: "user", userId: supervisor }, message: { type: "text", text: "＊ダッシュボード" },
+  }] });
+  const webhook = (signature) => fetch(host + "/webhook", {
+    method: "POST", headers: { "content-type": "application/json", "x-line-signature": signature }, body,
+  });
+  assert.equal((await webhook("not-signed")).status, 401);
+  assert.equal(state.line.length, 2);
+  assert.equal((await webhook(createHmac("sha256", settings.LINE_CHANNEL_SECRET).update(body).digest("base64"))).status, 200);
+  assert.equal(state.line.at(-1).token, "signed-operator");
+  assert.equal((await fetch(host + "/operator")).status, 401);
+  const Authorization = "Basic " + Buffer.from(`${settings.BASIC_USER}:${settings.BASIC_PASS}`).toString("base64");
+  const dashboard = await fetch(host + "/operator", { headers: { Authorization } });
+  assert.equal(dashboard.status, 200);
+  assert.match(await dashboard.text(), /href="\/operator\/handoffs">業務自動化相談の対応一覧/);
 });
 
 test("signed application webhook reaches the existing automated reply then hands off", async (t) => {
