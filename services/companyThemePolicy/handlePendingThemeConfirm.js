@@ -25,7 +25,7 @@ function normalizeForMatch(text = "") {
 
 function toHalfWidthNumber(text = "") {
   const normalized = String(text || "").replace(/[０-９]/g, (ch) =>
-    String(ch.charCodeAt(0) - 65248)
+    String.fromCharCode(ch.charCodeAt(0) - 65248)
   );
   const digits = normalized.match(/\d+/);
   return digits ? digits[0] : "";

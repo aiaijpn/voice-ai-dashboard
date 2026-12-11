@@ -6,10 +6,10 @@ const { sendReply } = require("../modules/lineSender");
 const COMPANY_ID = "takamura_ai";
 
 function readOfferChoice(text) {
-  // The flyer asks for circled choices. Plain digits still belong to the
-  // existing numbered theme selector or an ordinary conversation.
-  const match = String(text ?? "").trim().match(/^([①②③])(?:\s*(?:です|お願いします|を希望(?:します)?|をお願いします))?[。！!]*$/u);
-  return match ? match[1] : null;
+  const match = String(text ?? "").trim().match(/^([①②③1-3１-３])(?:\s*番)?(?:\s*(?:です|で(?:お願いします)?|お願いします|を希望(?:します)?|をお願いします))?[。！!]*$/u);
+  if (!match) return null;
+  const index = Number(match[1].normalize("NFKC")) - 1;
+  return ["①", "②", "③"][index] ?? null;
 }
 
 async function sendOfferReceipt(input, { save = saveConversationHistory, reply = sendReply } = {}) {
@@ -35,4 +35,8 @@ async function sendOfferReceipt(input, { save = saveConversationHistory, reply =
   return { companyId: COMPANY_ID };
 }
 
-module.exports = { readOfferChoice, sendOfferReceipt };
+function usesNumericOfferChoice(text) {
+  return /^[1-3１-３]/u.test(String(text ?? "").trim());
+}
+
+module.exports = { readOfferChoice, usesNumericOfferChoice, sendOfferReceipt };

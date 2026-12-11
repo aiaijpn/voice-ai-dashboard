@@ -223,7 +223,7 @@ test("flyer choices get a fixed receipt, including while the human owns the same
     source: { type: "user", userId: person }, message: { type: "text", text },
   });
 
-  for (const [id, choice, raw] of [["select1", "①", "①"], ["select2", "②", "②です"], ["select3", "③", "③をお願いします"]]) {
+  for (const [id, choice, raw] of [["select1", "①", "1"], ["select2", "②", "２です"], ["select3", "③", "③をお願いします"]]) {
     await received(id, raw);
     assert.match(state.line.at(-1).messages[0].text, new RegExp(`${choice}のご希望を受け付けました`));
     if (id === "select1") {
@@ -245,10 +245,46 @@ test("flyer choices get a fixed receipt, including while the human owns the same
   assert.deepEqual(state.saved.filter((row) => row.sourceType === "ai_reply").map((r) => r.companyId), [
     "takamura_ai", "takamura_ai", "takamura_ai",
   ]);
-  assert.equal(readOfferChoice("1"), null);
+  assert.equal(readOfferChoice("1"), "①");
   assert.equal(readOfferChoice("①と②を比較したい"), null);
 
   await received("ordinary", "その後どうなりましたか？");
   assert.equal(state.line.length, 3);
   assert.equal(f.writes.at(-1).userMessage, "その後どうなりましたか？");
+});
+
+test("offer choice accepts all nine digit forms and does not accept arbitrary numbers", () => {
+  const { readOfferChoice } = require("../services/offerReceiptService");
+  for (const [index, forms] of ["①1１", "②2２", "③3３"].entries()) {
+    for (const token of forms) {
+      assert.equal(readOfferChoice(token), ["①", "②", "③"][index]);
+    }
+  }
+  assert.equal(readOfferChoice("2番で"), "②");
+  assert.equal(readOfferChoice("２番を希望します。"), "②");
+  for (const token of ["0", "4", "34", "１２", "2件あります", "予定は1です", "①②"]) {
+    assert.equal(readOfferChoice(token), null);
+  }
+});
+
+test("typed number still selects the existing numbered company menu when one is pending", async (t) => {
+  const { handleEvent } = require("../line/handler");
+  const { setPendingThemeConfirm, getCommandState } = require("../services/commandStateService");
+  const f = fixture();
+  const original = handoffService.inbound;
+  handoffService.inbound = f.create().inbound;
+  t.after(() => { handoffService.inbound = original; });
+  state.line.length = 0;
+  state.saved.length = 0;
+  const botId = process.env.BOT_ID || "voice-ai-dashboard";
+  await setPendingThemeConfirm({ botId, userId: other, pendingThemeConfirm: {
+    candidates: [{ companyId: "ikeda_law", displayName: "池田法律相談" }],
+  } });
+  await handleEvent({
+    type: "message", replyToken: "legacy-menu", webhookEventId: "legacy-menu", timestamp: 100,
+    source: { type: "user", userId: other }, message: { type: "text", text: "１" },
+  });
+  assert.match(state.line.at(-1).messages[0].text, /池田法律相談.*固定しました/);
+  assert.equal((await getCommandState({ botId, userId: other })).data.currentTheme, "ikeda_law");
+  assert.equal(f.pushes.length, 0);
 });
