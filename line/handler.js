@@ -25,6 +25,7 @@ const { getCommandState } = require("../services/commandStateService");
 const lineSender = require("../modules/lineSender");
 const { handoffService, dashboardCommand } = require("../services/handoffService");
 const { parseOfferSelection, sendOfferReceipt } = require("../services/offerReceiptService");
+const { buildIntakeGuidance, sendIntakeGuidance } = require("../services/intakeGuidanceService");
 
 log("📦 handler.js loaded:", new Date().toISOString());
 
@@ -196,14 +197,14 @@ async function handleEvent(event, ctx = {}) {
   const normal = () => handleEventCore(event, ctx);
   if (event?.type !== "message" || event.message?.type !== "text") return normal();
   const dashboard = dashboardCommand(event.message.text, event.source);
-  if (dashboard) {
-    if (dashboard.replyText && event.replyToken) {
+  if (dashboard?.replyText) {
+    if (event.replyToken) {
       const sent = await lineSender.sendReply(event.replyToken, [{ type: "text", text: dashboard.replyText }]);
       if (sent?.success && event.message.markAsReadToken) await lineSender.markAsRead(event.message.markAsReadToken);
     }
     return;
   }
-  if (event.source?.type !== "user") return normal();
+  if (event.source?.type !== "user" || (dashboard && !event.source.userId)) return dashboard ? undefined : normal();
   const input = {
     botId: process.env.BOT_ID || "voice-ai-dashboard",
     userId: event.source.userId,
@@ -211,9 +212,13 @@ async function handleEvent(event, ctx = {}) {
     eventTime: Number(event.timestamp),
     text: event.message.text,
   };
+  const delivery = { replyToken: event.replyToken, markAsReadToken: event.message.markAsReadToken };
   const selection = parseOfferSelection(input.text);
-  if (!selection || !input.userId) return handoffService.inbound(input, normal);
-  const receive = { ...input, ...selection, replyToken: event.replyToken, markAsReadToken: event.message.markAsReadToken };
+  if (!selection || !input.userId) {
+    const guidance = input.userId && buildIntakeGuidance(input.text, { restrictedCommand: Boolean(dashboard) });
+    return handoffService.inbound(input, guidance ? () => sendIntakeGuidance({ ...input, ...delivery }, guidance) : normal);
+  }
+  const receive = { ...input, ...selection, ...delivery };
   return handoffService.inbound(input, async () => {
     if (selection.typed && !selection.details) {
       const state = await getCommandState({ botId: input.botId, userId: input.userId });

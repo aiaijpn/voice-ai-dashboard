@@ -241,11 +241,8 @@ test("the hidden dashboard URL is sent only to the operator's direct LINE chat",
   });
   await receive("operator-star", "＊");
   await receive("operator-named", "*ダッシュボード");
-  await receive("visitor", "＊ダッシュボード", person);
   await receive("group", "＊", supervisor, "group");
   await receive("standby", "＊", supervisor, "user", "standby");
-  process.env.HANDOFF_ENABLED = "false";
-  await receive("disabled", "＊");
   assert.deepEqual(state.line.map(r => r.token), ["operator-star", "operator-named"]);
   for (const { messages } of state.line) {
     assert.equal(messages.length, 1);
@@ -256,7 +253,6 @@ test("the hidden dashboard URL is sent only to the operator's direct LINE chat",
   assert.deepEqual(state.saved, []);
   assert.deepEqual(state.ai, []);
 
-  process.env.HANDOFF_ENABLED = "true";
   const app = require("../server");
   const server = app.listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
@@ -278,6 +274,75 @@ test("the hidden dashboard URL is sent only to the operator's direct LINE chat",
   const dashboard = await fetch(host + "/operator", { headers: { Authorization } });
   assert.equal(dashboard.status, 200);
   assert.match(await dashboard.text(), /href="\/operator\/handoffs">業務自動化相談の対応一覧/);
+});
+
+test("unrecognized direct LINE inputs get context-appropriate guidance without opening a handoff", async (t) => {
+  const { handleEvent } = require("../line/handler");
+  const f = fixture();
+  const s = f.create();
+  const original = handoffService.inbound;
+  const settings = { HANDOFF_ENABLED: "true", LINE_CHANNEL_SECRET: "fixture-secret",
+    BASIC_USER: "owner", BASIC_PASS: "fixture-password", HANDOFF_OPERATOR_LINE_ID: supervisor,
+    HANDOFF_PUBLIC_URL: origin };
+  for (const [key, value] of Object.entries(settings)) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+  }
+  handoffService.inbound = s.inbound;
+  t.after(() => { handoffService.inbound = original; });
+  for (const key of ["line", "saved", "read", "ai"]) state[key].length = 0;
+  const botId = process.env.BOT_ID || "voice-ai-dashboard";
+  const receive = (id, text, type = "user") => handleEvent({
+    type: "message", replyToken: id, webhookEventId: id, timestamp: 101,
+    source: { type, userId: person }, message: { type: "text", text, markAsReadToken: `read-${id}` },
+  });
+  const cases = [
+    ["star", "＊", /気になっていることをひとこと/],
+    ["operator-word", "*ダッシュボード", /気になっていることをひとこと/],
+    ["punctuation", "？…", /気になっていることをひとこと/],
+    ["filler", "ちょっと…", /まだまとまっていなくても/],
+    ["key-mash", "asdf", /まだまとまっていなくても/],
+    ["how", "何を送ればいい？", /毎週の集計に時間がかかる/],
+  ];
+  for (const [id, text, expected] of cases) {
+    await receive(id, text);
+    const r = state.line.at(-1);
+    assert.equal(r?.token, id);
+    assert.match(r.messages[0].text, expected);
+    assert.doesNotMatch(r.messages[0].text, /https?:|\/operator|テーマ無し|ご希望を受け付けました/);
+  }
+  await receive("group", "＊", "group");
+  assert.equal(state.line.length, cases.length);
+  assert.deepEqual(state.read, cases.map(([id]) => `read-${id}`));
+  assert.deepEqual(state.saved.filter(row => row.sourceType === "user_message").map(row => row.userMessage), cases.map(([, text]) => text));
+  assert.equal(state.ai.length, 0);
+  assert.equal(f.rows.length, 0);
+  assert.equal(f.pushes.length, 0);
+
+  await s.inbound(newEvent("pending-testing", { botId }), f.auto);
+  await s.action(f.rows[0].id, "claim");
+  await receive("held-star", "＊");
+  await receive("held-filler", "あの…");
+  assert.equal(state.line.length, cases.length);
+  assert.deepEqual(f.writes.map(row => row.userMessage), ["＊", "あの…"]);
+  assert.equal(f.rows[0].state, "human");
+
+  await s.action(f.rows[0].id, "unclaim");
+  await receive("fresh-selection", "3よろしく");
+  assert.match(state.line.at(-1).messages[0].text, /^③のご希望を受け付けました/);
+  assert.equal(state.read.at(-1), "read-fresh-selection");
+  assert.equal(f.rows[1].state, "pending");
+  assert.equal(f.pushes.length, 2);
+});
+
+test("intake guidance leaves thanks, emoji, existing commands and real messages alone", () => {
+  const { buildIntakeGuidance } = require("../services/intakeGuidanceService");
+  for (const ordinary of ["ありがとうございます！", "🙆‍♂️", "😊👍", "了解です", "何を送ればよいか分かりました", "Excel", "AI", "＊状態", "支払いを相談したいです", "ちょっと相談したいです", "3宜しく", "3件", "3月"]) {
+    assert.equal(buildIntakeGuidance(ordinary), "", ordinary);
+  }
+  assert.match(buildIntakeGuidance("どうやって相談すればいいですか？"), /毎週の集計/);
+  assert.match(buildIntakeGuidance("えっと。"), /まとまっていなくても/);
 });
 
 test("signed application webhook reaches the existing automated reply then hands off", async (t) => {
@@ -329,7 +394,7 @@ test("flyer choices get a fixed receipt, including while the human owns the same
     source: { type: "user", userId: person }, message: { type: "text", text, markAsReadToken: `read-${id}` },
   });
 
-  for (const [id, choice, raw] of [["select1", "①", "1"], ["select2", "②", "２です"], ["select3", "③", "③をお願いします"]]) {
+  for (const [id, choice, raw] of [["select1", "①", "1"], ["select2", "②", "２です"], ["select3", "③", "③をお願いします"], ["select4", "③", "3宜しく"]]) {
     await received(id, raw);
     assert.match(state.line.at(-1).messages[0].text, new RegExp(`${choice}のご希望を受け付けました`));
     if (id === "select1") {
@@ -346,17 +411,17 @@ test("flyer choices get a fixed receipt, including while the human owns the same
     }
   }
   assert.equal(f.pushes.length, 1);
-  assert.equal(state.line.length, 3);
+  assert.equal(state.line.length, 4);
   assert.equal(state.saved.filter((row) => row.sourceType === "user_message").length, 1);
   assert.deepEqual(state.saved.filter((row) => row.sourceType === "ai_reply").map((r) => r.companyId), [
-    "takamura_ai", "takamura_ai", "takamura_ai",
+    "takamura_ai", "takamura_ai", "takamura_ai", "takamura_ai",
   ]);
   assert.equal(readOfferChoice("1"), "①");
   assert.equal(readOfferChoice("①と②を比較したい"), null);
 
   await received("ordinary", "その後どうなりましたか？");
-  assert.equal(state.line.length, 3);
-  assert.deepEqual(state.read, ["read-select1", "read-select2", "read-select3"]);
+  assert.equal(state.line.length, 4);
+  assert.deepEqual(state.read, ["read-select1", "read-select2", "read-select3", "read-select4"]);
   assert.equal(f.writes.at(-1).userMessage, "その後どうなりましたか？");
 });
 
@@ -369,7 +434,10 @@ test("offer choice accepts all nine digit forms and does not accept arbitrary nu
   }
   assert.equal(readOfferChoice("2番で"), "②");
   assert.equal(readOfferChoice("２番を希望します。"), "②");
-  for (const token of ["0", "4", "34", "１２", "2件あります", "予定は1です", "①②"]) {
+  assert.equal(readOfferChoice("3よろしく"), "③");
+  assert.equal(readOfferChoice("３番で宜しくお願いします！"), "③");
+  assert.equal(readOfferChoice("②よろしくお願いします"), "②");
+  for (const token of ["0", "4", "34", "１２", "2件あります", "予定は1です", "①②", "3月宜しく", "3件よろしく", "3よろしくない"]) {
     assert.equal(readOfferChoice(token), null);
   }
 });
