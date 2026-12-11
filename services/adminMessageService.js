@@ -51,6 +51,7 @@ async function saveAdminMessageHistory(input = {}) {
       operatorMemo,
       manualSend: true,
       unresolvedQ: false,
+      companyId: input.companyId,
     });
   } catch (error) {
     return fail(`adminMessageService.saveAdminMessageHistory: ${error.message}`);

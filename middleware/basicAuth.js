@@ -4,6 +4,8 @@ function basicAuth(req, res, next) {
   const user = process.env.BASIC_USER || "";
   const pass = process.env.BASIC_PASS || "";
 
+  if (!user.trim() || !pass) return res.sendStatus(503);
+
   const auth = req.headers.authorization || "";
   if (!auth.startsWith("Basic ")) {
     res.setHeader("WWW-Authenticate", 'Basic realm="Operator Panel"');

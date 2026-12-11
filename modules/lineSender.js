@@ -121,7 +121,7 @@ async function sendReply(replyToken, messages) {
   }
 }
 
-async function sendPush(userId, messages) {
+async function sendPush(userId, messages, { retryKey } = {}) {
   try {
     const enabledGuard = ensureSendEnabled({
       method: "push",
@@ -159,7 +159,7 @@ async function sendPush(userId, messages) {
         messages: normalizedMessages,
       },
       {
-        headers: buildHeaders(),
+        headers: { ...buildHeaders(), ...(retryKey ? { "X-Line-Retry-Key": retryKey } : {}) },
         timeout: 10000,
       }
     );
@@ -178,6 +178,9 @@ async function sendPush(userId, messages) {
       "LINE message sent"
     );
   } catch (err) {
+    if (retryKey && err.response?.status === 409 && err.response?.headers?.["x-line-accepted-request-id"]) {
+      return success({ method: "push", alreadyAccepted: true }, "LINE had already accepted this send");
+    }
     logError("❌ lineSender.sendPush failed", {
       message: err.message,
       status: err.response?.status,

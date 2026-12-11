@@ -23,6 +23,7 @@ const axios = require("axios");
 const { processMessage } = require("../services/messageService/index");
 const { executeCommand } = require("../services/commandService");
 const lineSender = require("../modules/lineSender");
+const { handoffService } = require("../services/handoffService");
 
 log("📦 handler.js loaded:", new Date().toISOString());
 
@@ -37,7 +38,7 @@ log(" - CHANNEL_ACCESS_TOKEN:", CHANNEL_ACCESS_TOKEN ? "OK" : "MISSING");
 /**
  * LINEイベント処理
  */
-const handleEvent = async (event, ctx = {}) => {
+const handleEventCore = async (event, ctx = {}) => {
 
   const rid = Math.random().toString(16).slice(2, 8);
 
@@ -166,7 +167,7 @@ const handleEvent = async (event, ctx = {}) => {
 
       logError(`❌ [${rid}] LINE send failed:`, sendResult?.message || "unknown error");
 
-      return;
+      return result.data;
 
     }
 
@@ -201,6 +202,7 @@ const handleEvent = async (event, ctx = {}) => {
     }
 
     log(`⬅️ [${rid}] handleEvent done`);
+    return result.data;
 
   } catch (e) {
 
@@ -209,6 +211,19 @@ const handleEvent = async (event, ctx = {}) => {
   }
 
 };
+
+async function handleEvent(event, ctx = {}) {
+  if (event?.mode === "standby") return;
+  const normal = () => handleEventCore(event, ctx);
+  if (event?.type !== "message" || event.message?.type !== "text" || event.source?.type !== "user") return normal();
+  return handoffService.inbound({
+    botId: process.env.BOT_ID || "voice-ai-dashboard",
+    userId: event.source.userId,
+    eventId: String(event.webhookEventId || event.message.id || ""),
+    eventTime: Number(event.timestamp),
+    text: event.message.text,
+  }, normal);
+}
 
 module.exports = {
   handleEvent,
