@@ -288,7 +288,9 @@ function scoreTermAgainstVariant(term = "", variant = "", strength = "general") 
   /**
    * 部分一致
    */
-  if (variantN.includes(termN) || termN.includes(variantN)) {
+  // Generic user tokens such as 「相談」 are not evidence for a longer company term.
+  if (variantN.includes(termN) ||
+      (!WEAK_GENERIC_WORDS.has(variantN) && termN.includes(variantN))) {
     return SCORE[type].partial;
   }
 

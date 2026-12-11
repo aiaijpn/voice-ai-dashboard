@@ -1,6 +1,7 @@
 "use strict";
 
 const { setCurrentTheme, clearPendingThemeConfirm } = require("../commandStateService");
+const { AUTOMATION_COMPANY_ID, SWITCH_KIND } = require("./consultationIntake");
 const {
   buildThemeSetReply,
   buildThemeRejectReply,
@@ -95,6 +96,28 @@ async function handlePendingThemeConfirm({
   const candidates = Array.isArray(pendingThemeConfirm?.candidates)
     ? pendingThemeConfirm.candidates
     : [];
+
+  if (pendingThemeConfirm?.kind === SWITCH_KIND) {
+    // This is a yes/no prompt. A new message containing digits isn't a selection.
+    if (isNoText(safeMessage)) {
+      await clearPendingThemeConfirm({ botId, userId });
+      return { handled: true, replyText: "テーマは切り替えませんでした。" };
+    }
+    if (!isYesText(safeMessage)) return { handled: false };
+
+    const changed = await setCurrentTheme({ botId, userId, companyId: AUTOMATION_COMPANY_ID });
+    if (!changed?.success) {
+      return { handled: true, replyText: "テーマを切り替えられませんでした。もう一度お試しください。" };
+    }
+    await clearPendingThemeConfirm({ botId, userId });
+    return {
+      handled: true,
+      acceptedSwitch: {
+        companyId: AUTOMATION_COMPANY_ID,
+        originalText: toSafeString(pendingThemeConfirm.originalText),
+      },
+    };
+  }
 
   if (!safeMessage || candidates.length === 0) {
     return {
