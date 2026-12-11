@@ -11,6 +11,8 @@ const operatorProfileRoutes = require("./routes/operatorProfile");
 const basicAuth = require("./middleware/basicAuth");
 const healthRoutes = require("./routes/health");
 const operatorPanelRoutes = require("./routes/operatorPanel");
+const handoffRoutes = require("./routes/handoffs");
+const { validLineSignature } = require("./middleware/lineWebhookSignature");
 
 const app = express();
 const APP_ENV = String(process.env.APP_ENV || "production").trim() || "production";
@@ -45,17 +47,27 @@ const { handleEvent } = require("./line/handler");
 globalThis.OPERATOR_AI_TONE = globalThis.OPERATOR_AI_TONE || "polite";
 
 // JSONパース（LINE webhook受信）
-app.use(express.json({ limit: "2mb" }));
+app.use(express.json({
+  limit: "2mb",
+  verify(req, res, buffer) {
+    if (req.path === "/webhook") req.rawLineBody = buffer;
+  },
+}));
 // HTMLフォーム（operator panel）
 app.use(express.urlencoded({ extended: false }));
 
 app.use("/", healthRoutes);
+app.use("/operator/handoffs", basicAuth, handoffRoutes);
 app.use("/operator", basicAuth, operatorPanelRoutes);
 
 // =============================
 // Webhook受信
 // =============================
 app.post("/webhook", async (req, res) => {
+  const secret = process.env.LINE_CHANNEL_SECRET?.trim();
+  if (secret && !validLineSignature(secret, req.rawLineBody, req.get("x-line-signature"))) {
+    return res.sendStatus(401);
+  }
   const rid = Math.random().toString(16).slice(2, 8);
   const start = Date.now();
 
@@ -115,7 +127,10 @@ app.post("/webhook", async (req, res) => {
 });
 
 // ポート
-const PORT = process.env.PORT || 10000;
-app.listen(PORT, () => {
-  log(`🟢 Server running on port ${PORT}`);
-});
+if (require.main === module) {
+  const PORT = process.env.PORT || 10000;
+  app.listen(PORT, () => {
+    log(`🟢 Server running on port ${PORT}`);
+  });
+}
+module.exports = app;

@@ -1,0 +1,146 @@
+"use strict";
+
+const { randomUUID } = require("node:crypto");
+const repository = require("../repositories/handoffRepository");
+const history = require("./historyService");
+const { sendOperatorMessage } = require("./operatorSendService");
+const { sendPush } = require("../modules/lineSender");
+
+const isLineId = (id) => /^U[a-f0-9]{32}$/i.test(id || "");
+const active = (row) => ["pending", "human", "replied"].includes(row.state);
+const held = (row) => ["human", "replied"].includes(row.state);
+
+function config(env = process.env) {
+  if (String(env.HANDOFF_ENABLED).toLowerCase() !== "true") return null;
+  if (!env.LINE_CHANNEL_SECRET?.trim() || !env.BASIC_USER?.trim() || !env.BASIC_PASS ||
+      !isLineId(env.HANDOFF_OPERATOR_LINE_ID?.trim())) return null;
+  try {
+    const url = new URL(env.HANDOFF_PUBLIC_URL || env.RENDER_EXTERNAL_URL || "");
+    if (url.protocol !== "https:" || url.username || url.password) return null;
+    return { operator: env.HANDOFF_OPERATOR_LINE_ID.trim(), origin: url.origin };
+  } catch {
+    return null;
+  }
+}
+
+function createHandoffService({
+  repo = repository, getHistory = history.getConversationHistory,
+  saveHistory = history.saveConversationHistory, push = sendPush,
+  reply = sendOperatorMessage, readConfig = config, now = Date.now,
+} = {}) {
+  // Render runs one application instance. Serialize state + sends within that instance.
+  let chain = Promise.resolve();
+  function serial(task) {
+    const work = chain.then(task);
+    chain = work.catch(() => {});
+    return work;
+  }
+  function write(row, changes) {
+    return repo.update({ ...row, ...changes, updatedAt: now() });
+  }
+
+  async function inbound(input, autoReply) {
+    const settings = readConfig();
+    if (!settings || !isLineId(input.userId) || input.userId === settings.operator ||
+        !input.eventId || !Number.isFinite(input.eventTime) || input.eventTime <= 0) return autoReply();
+
+    return serial(async () => {
+      let rows;
+      try { rows = await repo.list(); }
+      catch {
+        // With no reliable state we cannot know whether a human owns the conversation.
+        console.error("handoff: state unavailable; automatic reply skipped");
+        return;
+      }
+      const related = rows.filter((row) => row.botId === input.botId && row.userId === input.userId);
+      const current = related.findLast(active);
+      if (related.some((row) => row.eventId === input.eventId) ||
+          related.some((row) => row.state === "closed" && input.eventTime <= Number(row.updatedAt))) return;
+
+      if (current && held(current)) {
+        const saved = await saveHistory({ ...input, userMessage: input.text, companyId: "takamura_ai", sourceType: "user_message" });
+        if (!saved?.success) throw new Error("Cannot record input while human is responding");
+        if (current.state === "replied") await write(current, { state: "human", replyKey: "", replyDraft: "", history: "" });
+        return;
+      }
+
+      const result = await autoReply();
+      if (current || result?.companyId !== "takamura_ai") return result;
+
+      const ticket = await repo.add({
+        id: randomUUID(), botId: input.botId, userId: input.userId, state: "pending",
+        openedAt: now(), updatedAt: now(), eventId: input.eventId, notification: "pending",
+      });
+      try {
+        const sent = await push(settings.operator, [{
+          type: "text",
+          text: `業務自動化の相談が1件入りました。\n${settings.origin}/operator/handoffs/${ticket.id}`,
+        }]);
+        await write(ticket, { notification: sent?.success ? "sent" : "failed" });
+      } catch {
+        console.error("handoff: initial notification could not be confirmed");
+      }
+      return result;
+    });
+  }
+
+  async function one(id) {
+    return (await repo.list()).find((row) => row.id === id);
+  }
+  function error(code, message) {
+    return { code, message };
+  }
+
+  function action(id, verb, incoming) {
+    return serial(async () => {
+      const row = await one(id);
+      if (!row) return error(404, "相談が見つかりません。");
+      if (verb === "claim" && row.state === "pending") {
+        await write(row, { state: "human" });
+        return { ok: true };
+      }
+      if (verb === "release" && row.state === "replied") {
+        await write(row, { state: "closed" });
+        return { ok: true };
+      }
+      if (verb !== "send" || row.state !== "human") return error(409, "現在の状態ではこの操作はできません。");
+
+      const message = String(incoming || "").trim();
+      if (!message || message.length > 5000) return error(400, "返信を1〜5000文字で入力してください。");
+      if (row.replyKey && row.replyDraft !== message) {
+        return error(409, "前回の送信結果が未確定です。同じ文面で送信を確認してください。");
+      }
+      const prepared = row.replyKey ? row : await write(row, { replyKey: randomUUID(), replyDraft: message });
+      const result = await reply({
+        botId: row.botId, userId: row.userId, message, companyId: "takamura_ai",
+        retryKey: prepared.replyKey, mirror: false,
+      });
+      if (result?.success || result?.data?.delivered) {
+        await write(prepared, { state: "replied", history: result.success ? "saved" : "failed" });
+        return { ok: true };
+      }
+
+      const status = Number(result?.data?.lineResult?.status);
+      // On a conclusive client rejection the operator can correct the message.
+      if ([400, 401, 403, 404].includes(status)) {
+        await write(prepared, { replyKey: "", replyDraft: "" });
+      }
+      return error(502, "LINE送信を確認できませんでした。返信済みにはしていません。");
+    });
+  }
+
+  async function detail(id) {
+    const row = await one(id);
+    if (!row) return null;
+    const result = await getHistory({ botId: row.botId, userId: row.userId, limit: 40 });
+    if (!result?.success) throw new Error("Handoff conversation could not be read");
+    return {
+      row,
+      items: (result.data?.items || []).filter((item) => ["user_message", "ai_reply", "admin_message"].includes(item.sourceType)),
+    };
+  }
+
+  return { inbound, list: () => repo.list(), detail, action };
+}
+
+module.exports = { config, createHandoffService, handoffService: createHandoffService() };

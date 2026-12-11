@@ -5,6 +5,7 @@ const express = require("express");
 const { log, error: logError } = require("../utils/logger");
 const { sendOperatorMessage } = require("../services/operatorSendService");
 const lineSender = require("../modules/lineSender");
+const { config: handoffConfig } = require("../services/handoffService");
 
 const router = express.Router();
 
@@ -23,6 +24,7 @@ router.get("/", (req, res) => {
 </head>
 <body style="font-family: system-ui; padding: 16px;">
   <h2>Operator Panel（実験機）</h2>
+  ${handoffConfig() ? '<p><a href="/operator/handoffs">業務自動化相談の対応一覧</a></p>' : ""}
 
   <div style="margin:12px 0; padding:12px; max-width:720px; background:#f6f8fa; border:1px solid #d0d7de; border-radius:8px;">
     <div style="font-weight:700; margin-bottom:6px;">ADR-013C 反映済み</div>

@@ -86,7 +86,7 @@ async function sendOperatorMessage(input = {}) {
         type: "text",
         text: message,
       },
-    ]);
+    ], { retryKey: input.retryKey });
 
     if (!sendResult.success) {
       return fail(sendResult.message || "LINE push failed", {
@@ -121,7 +121,8 @@ async function sendOperatorMessage(input = {}) {
       botId,
       userId,
       messageText: message,
-      operatorMemo: "operator panel send",
+      operatorMemo: input.mirror === false ? "human handoff reply" : "operator panel send",
+      companyId: input.companyId,
       timestamp: Date.now(),
     });
 
@@ -137,6 +138,7 @@ async function sendOperatorMessage(input = {}) {
         `message sent but admin_message history save failed: ${adminHistoryResult.message}`,
         {
           step: "saveAdminMessageHistory",
+          delivered: true,
           botId,
           userId,
         }
@@ -144,6 +146,10 @@ async function sendOperatorMessage(input = {}) {
     }
 
     log("✅ OPERATOR admin_message history saved");
+
+    if (input.mirror === false) {
+      return success({ delivered: true }, "operator handoff reply sent");
+    }
 
     /*
       --------------------------------
