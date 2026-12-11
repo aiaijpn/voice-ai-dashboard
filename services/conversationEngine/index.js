@@ -64,7 +64,7 @@ async function runConversationEngine(params = {}) {
     if (intake) {
       return success(
         normalizeEngineData(buildConsultationIntakeReply(intake)),
-        `consultation intake: ${intake}`
+        `consultation intake: ${intake.action}`
       );
     }
 

@@ -321,17 +321,18 @@ async function processMessage(context = {}) {
     let skipThemeMatch = Boolean(intake);
     const pending = commandState.pendingThemeConfirm;
 
-    if (currentEngine !== "off" && intake === "confirm-switch") {
+    if (currentEngine !== "off" && intake?.action === "confirm-switch") {
       await setPendingThemeConfirm({
         botId: bot_id,
         userId,
         pendingThemeConfirm: {
           kind: SWITCH_KIND,
           fromTheme: forcedTheme,
+          companyId: intake.companyId,
           originalText: userMessage,
         },
       });
-    } else if (currentEngine !== "off" && intake === "accept" && pending) {
+    } else if (currentEngine !== "off" && intake?.action === "accept" && pending) {
       await clearPendingThemeConfirm({ botId: bot_id, userId });
     }
 

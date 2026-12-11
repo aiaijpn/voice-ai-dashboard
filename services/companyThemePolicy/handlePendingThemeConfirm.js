@@ -1,7 +1,7 @@
 "use strict";
 
 const { setCurrentTheme, clearPendingThemeConfirm } = require("../commandStateService");
-const { AUTOMATION_COMPANY_ID, SWITCH_KIND } = require("./consultationIntake");
+const { isConsultationTopic, SWITCH_KIND } = require("./consultationIntake");
 const {
   buildThemeSetReply,
   buildThemeRejectReply,
@@ -105,7 +105,9 @@ async function handlePendingThemeConfirm({
     }
     if (!isYesText(safeMessage)) return { handled: false };
 
-    const changed = await setCurrentTheme({ botId, userId, companyId: AUTOMATION_COMPANY_ID });
+    const companyId = pendingThemeConfirm.companyId;
+    if (!isConsultationTopic(companyId)) return { handled: false };
+    const changed = await setCurrentTheme({ botId, userId, companyId });
     if (!changed?.success) {
       return { handled: true, replyText: "テーマを切り替えられませんでした。もう一度お試しください。" };
     }
@@ -113,7 +115,7 @@ async function handlePendingThemeConfirm({
     return {
       handled: true,
       acceptedSwitch: {
-        companyId: AUTOMATION_COMPANY_ID,
+        companyId,
         originalText: toSafeString(pendingThemeConfirm.originalText),
       },
     };
