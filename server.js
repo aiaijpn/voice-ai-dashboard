@@ -12,6 +12,8 @@ const basicAuth = require("./middleware/basicAuth");
 const healthRoutes = require("./routes/health");
 const operatorPanelRoutes = require("./routes/operatorPanel");
 const operatorHistoryRoutes = require("./routes/operatorHistory");
+const { createNotificationApi, createNotificationUi } = require("./routes/operatorNotification");
+const { consumeCommand } = require("./notifications/operatorTest");
 const handoffRoutes = require("./routes/handoffs");
 const { validLineSignature } = require("./middleware/lineWebhookSignature");
 
@@ -60,6 +62,8 @@ app.use(express.urlencoded({ extended: false }));
 app.use("/", healthRoutes);
 app.use("/operator/handoffs", basicAuth, handoffRoutes);
 app.use("/operator/conversations", basicAuth, operatorHistoryRoutes);
+app.use("/operator/notifications", basicAuth, createNotificationUi());
+app.use("/api/notifications", createNotificationApi());
 app.use("/operator", basicAuth, operatorPanelRoutes);
 
 // =============================
@@ -67,7 +71,8 @@ app.use("/operator", basicAuth, operatorPanelRoutes);
 // =============================
 app.post("/webhook", async (req, res) => {
   const secret = process.env.LINE_CHANNEL_SECRET?.trim();
-  if (secret && !validLineSignature(secret, req.rawLineBody, req.get("x-line-signature"))) {
+  const verified = !!secret && validLineSignature(secret, req.rawLineBody, req.get("x-line-signature"));
+  if (secret && !verified) {
     return res.sendStatus(401);
   }
   const rid = Math.random().toString(16).slice(2, 8);
@@ -101,7 +106,7 @@ app.post("/webhook", async (req, res) => {
         log(
           `➡️  [${rid}] handleEvent start idx=${idx} type=${ev.type} msgType=${ev.message?.type}`
         );
-        await handleEvent(ev, { tone });
+        if (!consumeCommand(ev, verified)) await handleEvent(ev, { tone });
         log(`✅ [${rid}] handleEvent done  idx=${idx}`);
       })
     );
