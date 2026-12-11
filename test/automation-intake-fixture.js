@@ -12,7 +12,7 @@ const companyRows = [
   ["ogata_souzoku", "相続対策なら尾形", "相続の尾形", "inheritance", "相続相談", "TRUE", "TRUE", "TRUE"],
   ["kanai_suit", "オーダースーツの金井", "オーダースーツ金井", "suits", "スーツ,採寸", "TRUE", "TRUE", "TRUE"],
 ];
-const state = { history: [], saved: [], ai: [], wiki: [], stock: [], line: [] };
+const state = { history: [], saved: [], ai: [], wiki: [], stock: [], line: [], read: [] };
 
 function stub(id, exports) {
   const filename = require.resolve(id);
@@ -60,6 +60,10 @@ stub("../services/v35/callV35Ai", {
 });
 
 stub("../modules/lineSender", {
+  markAsRead: async (token) => {
+    if (token) state.read.push(token);
+    return { success: true };
+  },
   sendReply: async (token, messages) => {
     state.line.push({ token, messages });
     return { success: true };

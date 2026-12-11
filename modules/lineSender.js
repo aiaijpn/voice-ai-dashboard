@@ -121,6 +121,26 @@ async function sendReply(replyToken, messages) {
   }
 }
 
+async function markAsRead(markAsReadToken) {
+  if (!markAsReadToken) return success(null, "LINE read token not provided");
+  if (!CHANNEL_ACCESS_TOKEN) return fail("LINE access token not configured");
+  const guard = ensureSendEnabled({ method: "markAsRead", envKey: "LINE_REPLY_ENABLED" });
+  if (guard) return guard;
+
+  try {
+    await axios.post(
+      "https://api.line.me/v2/bot/chat/markAsRead",
+      { markAsReadToken },
+      { headers: buildHeaders(), timeout: 5000 }
+    );
+    log("✅ LINE marked as read");
+    return success(null, "LINE marked as read");
+  } catch (error) {
+    logError("LINE markAsRead failed", { status: error.response?.status || null });
+    return fail("LINE markAsRead failed");
+  }
+}
+
 async function sendPush(userId, messages, { retryKey } = {}) {
   try {
     const enabledGuard = ensureSendEnabled({
@@ -260,6 +280,7 @@ async function sendBroadcast(messages) {
 
 module.exports = {
   sendReply,
+  markAsRead,
   sendPush,
   sendBroadcast,
 };

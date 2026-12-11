@@ -1,7 +1,7 @@
 "use strict";
 
 const { saveConversationHistory } = require("./historyService");
-const { sendReply } = require("../modules/lineSender");
+const { sendReply, markAsRead } = require("../modules/lineSender");
 
 const COMPANY_ID = "takamura_ai";
 
@@ -12,8 +12,8 @@ function readOfferChoice(text) {
   return ["①", "②", "③"][index] ?? null;
 }
 
-async function sendOfferReceipt(input, { save = saveConversationHistory, reply = sendReply } = {}) {
-  const { choice, text, botId, userId, replyToken, alreadyRecorded = false } = input;
+async function sendOfferReceipt(input, { save = saveConversationHistory, reply = sendReply, markRead = markAsRead } = {}) {
+  const { choice, text, botId, userId, replyToken, markAsReadToken, alreadyRecorded = false } = input;
   const owner = { botId, userId, companyId: COMPANY_ID };
   const response = `${choice}のご希望を受け付けました。内容を確認して、高村からこのLINEでご連絡します。`;
 
@@ -24,6 +24,7 @@ async function sendOfferReceipt(input, { save = saveConversationHistory, reply =
 
   const sent = await reply(replyToken, [{ type: "text", text: response }]);
   if (sent?.success) {
+    if (markAsReadToken) await markRead(markAsReadToken);
     const saved = await save({
       ...owner, sourceType: "ai_reply", aiReply: response, operatorMemo: "fixed offer receipt",
     });
