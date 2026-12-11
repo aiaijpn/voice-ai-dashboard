@@ -18,7 +18,6 @@
  */
 
 const { log, error: logError } = require("../utils/logger");
-const axios = require("axios");
 
 const { processMessage } = require("../services/messageService/index");
 const { executeCommand } = require("../services/commandService");
@@ -104,6 +103,8 @@ const handleEventCore = async (event, ctx = {}) => {
 
       if (!sendResult?.success) {
         logError(`❌ [${rid}] LINE send failed:`, sendResult?.message || "unknown error");
+      } else {
+        await lineSender.markAsRead(markAsReadToken);
       }
 
       return;
@@ -175,33 +176,7 @@ const handleEventCore = async (event, ctx = {}) => {
 
     log(`🎉 [${rid}] LINE reply success`);
 
-    /**
-     * 既読処理
-     */
-    if (markAsReadToken) {
-
-      try {
-
-        await axios.post(
-          "https://api.line.me/v2/bot/chat/markAsRead",
-          { markAsReadToken },
-          {
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${CHANNEL_ACCESS_TOKEN}`,
-            },
-          }
-        );
-
-        log(`👁️ [${rid}] markAsRead success`);
-
-      } catch (e) {
-
-        log(`markAsRead failed`, e.message);
-
-      }
-
-    }
+    await lineSender.markAsRead(markAsReadToken);
 
     log(`⬅️ [${rid}] handleEvent done`);
     return result.data;
@@ -227,7 +202,7 @@ async function handleEvent(event, ctx = {}) {
   };
   const choice = readOfferChoice(input.text);
   if (!choice || !input.userId) return handoffService.inbound(input, normal);
-  const receive = { ...input, choice, replyToken: event.replyToken };
+  const receive = { ...input, choice, replyToken: event.replyToken, markAsReadToken: event.message.markAsReadToken };
   return handoffService.inbound(input, async () => {
     if (usesNumericOfferChoice(input.text)) {
       const state = await getCommandState({ botId: input.botId, userId: input.userId });

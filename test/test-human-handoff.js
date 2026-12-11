@@ -218,9 +218,10 @@ test("flyer choices get a fixed receipt, including while the human owns the same
   t.after(() => { handoffService.inbound = prior; });
   state.line.length = 0;
   state.saved.length = 0;
+  state.read.length = 0;
   const received = (id, text) => handleEvent({
     type: "message", replyToken: id, webhookEventId: id, timestamp: 100,
-    source: { type: "user", userId: person }, message: { type: "text", text },
+    source: { type: "user", userId: person }, message: { type: "text", text, markAsReadToken: `read-${id}` },
   });
 
   for (const [id, choice, raw] of [["select1", "①", "1"], ["select2", "②", "２です"], ["select3", "③", "③をお願いします"]]) {
@@ -250,6 +251,7 @@ test("flyer choices get a fixed receipt, including while the human owns the same
 
   await received("ordinary", "その後どうなりましたか？");
   assert.equal(state.line.length, 3);
+  assert.deepEqual(state.read, ["read-select1", "read-select2", "read-select3"]);
   assert.equal(f.writes.at(-1).userMessage, "その後どうなりましたか？");
 });
 
@@ -287,4 +289,18 @@ test("typed number still selects the existing numbered company menu when one is 
   assert.match(state.line.at(-1).messages[0].text, /池田法律相談.*固定しました/);
   assert.equal((await getCommandState({ botId, userId: other })).data.currentTheme, "ikeda_law");
   assert.equal(f.pushes.length, 0);
+});
+
+test("offer receipt does not mark an unsuccessful reply as read", async () => {
+  const { sendOfferReceipt } = require("../services/offerReceiptService");
+  const replies = [], read = [];
+  const input = { choice: "②", text: "2", botId: "bot", userId: person,
+    replyToken: "receipt-fixture", markAsReadToken: "read-fixture" };
+  await sendOfferReceipt(input, {
+    save: async (row) => { replies.push(row); return { success: true }; },
+    reply: async () => ({ success: false }),
+    markRead: async (token) => { read.push(token); },
+  });
+  assert.deepEqual(read, []);
+  assert.deepEqual(replies.map((r) => r.sourceType), ["user_message"]);
 });
