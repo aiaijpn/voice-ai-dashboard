@@ -7,4 +7,6 @@
 - 宛先帳は既存の運用用スプレッドシートの `operator_contacts` に保存する。初回の名前登録時にだけタブを作る。呼び名をLINEに送信しない。スプレッドシート自体の閲覧権限は既存の共有設定に従う。
 - 確認画面は10分有効・単一インスタンス内で一度限り。再起動や結果が未確認の場合は、会話履歴と配信状況を先に確認する。
 
-検証は `node --test test/test-operator-dashboard.js test/test-human-handoff.js test/test-automation-intake.js`。Renderで `/healthz` の `operatorDashboard: "contacts-v1"` と `/operator` の認証を確認する。切り戻しは今回のマージを取り消して再デプロイする。旧版は宛先帳タブを参照しないため、切り戻しで宛先帳を削除しない。
+トップと画面右上のメニューは管理画面共通。ユーザー別会話履歴は現在のLINE Botの保存済み会話を相手ごとにまとめ、呼び名・ID末尾・会話本文で検索できる。相談がなくても、履歴詳細から宛先帳に登録できる。会話や相談の状態は変更しない。LINE公式に友だち登録だけして、履歴が保存されていない人は表示しない。
+
+検証は `node --test test/test-operator-history.js test/test-operator-dashboard.js test/test-human-handoff.js test/test-automation-intake.js`。Renderで `/healthz` の `operatorDashboard: "user-history-v1"` と `/operator` の認証を確認する。切り戻しは今回のマージを取り消して再デプロイする。旧版は宛先帳タブを参照しないため、切り戻しで宛先帳を削除しない。

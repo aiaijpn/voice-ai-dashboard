@@ -11,6 +11,7 @@ const operatorProfileRoutes = require("./routes/operatorProfile");
 const basicAuth = require("./middleware/basicAuth");
 const healthRoutes = require("./routes/health");
 const operatorPanelRoutes = require("./routes/operatorPanel");
+const operatorHistoryRoutes = require("./routes/operatorHistory");
 const handoffRoutes = require("./routes/handoffs");
 const { validLineSignature } = require("./middleware/lineWebhookSignature");
 
@@ -58,6 +59,7 @@ app.use(express.urlencoded({ extended: false }));
 
 app.use("/", healthRoutes);
 app.use("/operator/handoffs", basicAuth, handoffRoutes);
+app.use("/operator/conversations", basicAuth, operatorHistoryRoutes);
 app.use("/operator", basicAuth, operatorPanelRoutes);
 
 // =============================

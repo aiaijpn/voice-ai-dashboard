@@ -5,13 +5,10 @@ const { config, handoffService } = require("../services/handoffService");
 
 const labels = { pending: "未対応", human: "引き継ぎ中", replied: "返信済み", closed: "引き継ぎ終了・AI再開" };
 const notice = { pending: "未確認", sent: "送信済み", failed: "送信失敗" };
-const { esc: escape, frame: dashboard, pill } = require("../views/operator");
-const clock = (value) => new Intl.DateTimeFormat("ja-JP", {
-  timeZone: "Asia/Tokyo", dateStyle: "short", timeStyle: "short",
-}).format(new Date(Number(value) || 0));
+const { esc: escape, frame: dashboard, pill, clock, conversation } = require("../views/operator");
 const base = "/operator/handoffs";
 const validId = (id) => /^[a-f0-9-]{36}$/i.test(id);
-const frame = (title, html) => dashboard(title, `<h2>${escape(title)}</h2><section class="card stack">${html}</section>`);
+const frame = (title, html) => dashboard(title, `<h2>${escape(title)}</h2><section class="card stack">${html}</section>`, "handoffs");
 
 function createHandoffRouter(service = handoffService, readConfig = config) {
   const router = express.Router();
@@ -47,9 +44,6 @@ function createHandoffRouter(service = handoffService, readConfig = config) {
       if (!detail) return res.sendStatus(404);
       const { row, items } = detail;
       const url = `${base}/${encodeURIComponent(row.id)}`;
-      const who = { user_message: "相談者", ai_reply: "AI", admin_message: "栄一" };
-      const thread = items.map((m) => `<p><strong>${who[m.sourceType]}</strong> ${escape(clock(m.timestamp))}</p>
-        <article class="message">${escape(m.userMessage || m.aiReply)}</article>`).join("");
       const actions = {
         pending: `<form method="post" action="${url}/claim"><button>引き継ぐ（この相手のAI返信を止める）</button></form>`,
         human: `<form method="post" action="${url}/send"><label>相談者への返信
@@ -66,7 +60,7 @@ function createHandoffRouter(service = handoffService, readConfig = config) {
         ${row.state !== "human" ? `<p><a class="btn" href="/operator/messages?handoff=${encodeURIComponent(row.id)}">この人に返信（個別送信）</a></p>` : ""}
         <p><strong>${escape(labels[row.state])}</strong>（通知 ${escape(notice[row.notification])}）</p>
         ${row.history === "failed" ? "<p>LINE送信は受理されましたが、手動返信履歴の保存に失敗しました。再送しないでください。</p>" : ""}
-        ${thread || "<p>会話履歴が見つかりません。</p>"}${actions[row.state] || ""}`));
+        ${conversation(items)}${actions[row.state] || ""}`));
     } catch (err) { next(err); }
   });
 

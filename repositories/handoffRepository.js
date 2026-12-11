@@ -43,13 +43,25 @@ async function ready() {
   return dependencies();
 }
 
-async function list() {
-  const { client, spreadsheetId } = await ready();
+async function readRows({ client, spreadsheetId }) {
   const { data } = await client.spreadsheets.values.get({ spreadsheetId, range: `${tab}!A2:K` });
   return (data.values || []).flatMap((cells, i) => cells[0] ? [{
     row: i + 2,
     ...Object.fromEntries(fields.map((key, n) => [key, String(cells[n] ?? "")])),
   }] : []);
+}
+
+async function list() {
+  return readRows(await ready());
+}
+
+async function peek() {
+  const deps = dependencies();
+  const { data } = await deps.client.spreadsheets.get({
+    spreadsheetId: deps.spreadsheetId, fields: "sheets(properties(title))",
+  });
+  if (!data.sheets?.some((s) => s.properties?.title === tab)) return [];
+  return readRows(deps);
 }
 
 async function add(record) {
@@ -73,4 +85,4 @@ async function update(record) {
   return record;
 }
 
-module.exports = { list, add, update };
+module.exports = { list, peek, add, update };
