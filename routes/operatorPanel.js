@@ -49,7 +49,7 @@ function createOperatorRouter({
     <p class="sub">相談を確認し、担当者対応やAIへの切り替えを管理します。</p>
     ${readHandoffConfig() ? '<a class="btn primary wide" href="/operator/handoffs">業務自動化相談の対応一覧 <span aria-hidden="true">›</span></a>' : '<p class="hint">相談対応一覧は未設定です。</p>'}</section>
     <section class="card short"><div><h3>個別・選択送信</h3><p class="sub">宛先を名前で選ぶ</p></div><a class="btn" href="/operator/messages">送信画面へ ›</a></section>
-    <section class="card short"><div><h3>AIの口調</h3>${pill(tone)}</div><a class="btn" href="/operator/settings">設定を見る ›</a></section>`));
+    <section class="card short"><div><h3>AIの口調</h3>${pill(tone)}</div><a class="btn" href="/operator/settings">設定を見る ›</a></section>`, "home"));
   });
 
   router.get("/settings", (req, res) => {

@@ -11,7 +11,7 @@ const clock = (value) => new Intl.DateTimeFormat("ja-JP", {
 }).format(new Date(Number(value) || 0));
 const base = "/operator/handoffs";
 const validId = (id) => /^[a-f0-9-]{36}$/i.test(id);
-const frame = (title, html) => dashboard(title, `<h2>${escape(title)}</h2><section class="card stack">${html}</section>`);
+const frame = (title, html) => dashboard(title, `<h2>${escape(title)}</h2><section class="card stack">${html}</section>`, "handoffs");
 
 function createHandoffRouter(service = handoffService, readConfig = config) {
   const router = express.Router();

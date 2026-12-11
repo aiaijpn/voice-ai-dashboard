@@ -8,6 +8,7 @@ const style = `
 :root{--deep:#123b35;--ink:#172e2a;--muted:#536660;--paper:#f5f4ed;--light:#fffefa;--line:#d9e0d8}
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
 .wrap{max-width:760px;margin:auto;padding:0 18px}.mast{background:var(--deep);color:#fff;border-bottom:4px solid #c59a59;padding:22px 0}.mast strong{color:#dfede6;font-size:13px;letter-spacing:.08em}.mast h1{margin:8px 0 0;font-size:clamp(26px,6.3vw,36px);line-height:1.35}
+.mastbar{display:flex;align-items:center;justify-content:space-between;gap:10px}.mastlinks{display:flex;gap:8px;align-items:center}.mastlinks>a,.menu summary{color:#fff;border:1px solid #86a49a;border-radius:8px;min-height:44px;display:flex;align-items:center;justify-content:center;padding:5px 10px;text-decoration:none;font-size:13px;font-weight:700;white-space:nowrap}.menu{position:relative}.menu summary{width:44px;list-style:none;padding:0}.menu summary::-webkit-details-marker{display:none}.menu[open] summary{background:#28564a}.menu summary svg{width:21px;height:21px}.menu nav{position:absolute;z-index:5;right:0;top:51px;width:min(250px,calc(100vw - 36px));padding:5px;border:1px solid var(--line);background:var(--light);border-radius:10px;box-shadow:0 7px 18px #172e2a28}.menu nav a{display:flex;align-items:center;min-height:44px;padding:6px 10px;border-radius:6px}.menu nav a[aria-current]{background:#e4efe7;font-weight:700}
 .tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;margin:15px 0 20px;border-radius:12px;background:#e6ebe3}.tabs a{justify-content:center;padding:6px 4px;font-size:14px}.tabs a[aria-current=page]{background:var(--deep);color:white}
 a{color:var(--deep)}button,.btn,.tabs a{min-height:44px;border-radius:8px;text-decoration:none;font:inherit;font-weight:700;display:inline-flex;align-items:center}
 button,.btn{cursor:pointer;padding:8px 12px;background:var(--light);border:1px solid #aebfb5;color:var(--deep);text-align:left}.primary{background:var(--deep);color:#fff;border-color:var(--deep)}.wide{display:flex;width:100%;justify-content:space-between}
@@ -17,12 +18,17 @@ input:not([type=checkbox]):not([type=hidden]),select,textarea{display:block;widt
 summary{cursor:pointer;font-weight:700;padding:6px 0}article,li,pre{overflow-wrap:anywhere}pre,.message{white-space:pre-wrap;font:inherit}footer{margin:18px 0;padding:12px 0;border-top:1px solid var(--line);color:var(--muted);font-size:12px}.stack>*{margin:0 0 10px}.contacts-list{padding-left:20px}.contacts-list li{margin:7px 0}:focus-visible{outline:3px solid #a87529;outline-offset:2px}
 `;
 function frame(title, content, active = "support") {
+  const menu = [["home", "/operator", "ダッシュボードトップ"], ["handoffs", "/operator/handoffs", "業務自動化相談の対応一覧"], ["history", "/operator/conversations", "ユーザー別会話履歴"], ["message", "/operator/messages", "メッセージ"], ["settings", "/operator/settings", "設定"]];
   const nav = [["support", "/operator", "相談対応"], ["message", "/operator/messages", "メッセージ"], ["settings", "/operator/settings", "設定"]];
   return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}｜栄一 LINE公式</title><style>${style}</style></head><body>
-<header class="mast"><div class="wrap"><strong>栄一 LINE公式</strong><h1>運用ダッシュボード</h1></div></header>
-<main class="wrap"><nav class="tabs" aria-label="管理メニュー">${nav.map(([id,url,label]) => `<a href="${url}"${id === active ? ' aria-current="page"' : ""}>${label}</a>`).join("")}</nav>
-${content}<footer>栄一 LINE公式 ・ 管理者用</footer></main></body></html>`;
+<header class="mast"><div class="wrap"><div class="mastbar"><strong>栄一 LINE公式</strong><div class="mastlinks">
+<a href="/operator">トップへ</a><details class="menu" id="operator-menu"><summary aria-label="メニュー"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h18M3 12h18M3 19h18"/></svg></summary>
+<nav aria-label="全画面メニュー">${menu.map(([id,url,label]) => `<a href="${url}"${id === active ? ' aria-current="page"' : ""}>${label}</a>`).join("")}</nav></details></div></div>
+<h1>運用ダッシュボード</h1></div></header>
+<main class="wrap"><nav class="tabs" aria-label="管理メニュー">${nav.map(([id,url,label]) => `<a href="${url}"${(id === active || id === "support" && ["home","history","handoffs"].includes(active)) ? ' aria-current="page"' : ""}>${label}</a>`).join("")}</nav>
+${content}<footer>栄一 LINE公式 ・ 管理者用</footer></main>
+<script>(()=>{const menu=document.getElementById("operator-menu");document.addEventListener("click",e=>{if(menu.open&&!menu.contains(e.target))menu.open=false;});document.addEventListener("keydown",e=>{if(menu.open&&e.key==="Escape"){menu.open=false;menu.querySelector("summary").focus();}});})();</script></body></html>`;
 }
 const field = (title, name, value = "", max = 100) => `<label class="label">${esc(title)}<input name="${name}" value="${esc(value)}" maxlength="${max}" required></label>`;
 const message = () => '<label class="label">メッセージ<textarea name="message" rows="4" maxlength="5000" required></textarea></label>';
