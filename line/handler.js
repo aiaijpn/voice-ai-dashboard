@@ -22,9 +22,10 @@ const axios = require("axios");
 
 const { processMessage } = require("../services/messageService/index");
 const { executeCommand } = require("../services/commandService");
+const { getCommandState } = require("../services/commandStateService");
 const lineSender = require("../modules/lineSender");
 const { handoffService } = require("../services/handoffService");
-const { readOfferChoice, sendOfferReceipt } = require("../services/offerReceiptService");
+const { readOfferChoice, usesNumericOfferChoice, sendOfferReceipt } = require("../services/offerReceiptService");
 
 log("📦 handler.js loaded:", new Date().toISOString());
 
@@ -227,7 +228,15 @@ async function handleEvent(event, ctx = {}) {
   const choice = readOfferChoice(input.text);
   if (!choice || !input.userId) return handoffService.inbound(input, normal);
   const receive = { ...input, choice, replyToken: event.replyToken };
-  return handoffService.inbound(input, () => sendOfferReceipt(receive), {
+  return handoffService.inbound(input, async () => {
+    if (usesNumericOfferChoice(input.text)) {
+      const state = await getCommandState({ botId: input.botId, userId: input.userId });
+      // Keep bare numbers reserved while a different numbered menu is awaiting a choice.
+      if (Array.isArray(state?.data?.pendingThemeConfirm?.candidates) &&
+          state.data.pendingThemeConfirm.candidates.length > 0) return normal();
+    }
+    return sendOfferReceipt(receive);
+  }, {
     acknowledgeHeld: () => sendOfferReceipt({ ...receive, alreadyRecorded: true }),
   });
 }
