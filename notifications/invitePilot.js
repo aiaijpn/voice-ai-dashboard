@@ -5,7 +5,23 @@ const KEY = /^[0-9a-f]{32}$/;
 const DIGEST = /^[0-9a-f]{64}$/;
 const SLOT = /^[0-9a-f]{16}$/;
 const LIMIT = 5;
-const TTL = 72 * 60 * 60 * 1000;
+const INVITE_TTL = 72 * 60 * 60 * 1000;
+const TRIAL_LIMIT = 20;
+const JST_OFFSET = 9 * 60 * 60 * 1000;
+const dateTimePrefix = /^[2-9][0-9]{3}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$/;
+const deadlineValue = (value) => Number.isSafeInteger(value) && value > 0 && value <= Date.UTC(9999,11,31,14,59);
+function deadlineInput(ms) {
+  return deadlineValue(ms) ? new Date(ms+JST_OFFSET).toISOString().slice(0,16) : "";
+}
+function parseDeadline(input) {
+  if (typeof input !== "string" || !dateTimePrefix.test(input)) return null;
+  const ms = Date.parse(input+":00+09:00");
+  return deadlineValue(ms) && deadlineInput(ms) === input ? ms : null;
+}
+const deadlineFormat = new Intl.DateTimeFormat("ja-JP",{
+  timeZone:"Asia/Tokyo",year:"numeric",month:"long",day:"numeric",hour:"2-digit",minute:"2-digit",hourCycle:"h23",
+});
+const formatDeadline = ms => deadlineFormat.format(ms)+"（日本時間）";
 const SEND_WINDOW = 30 * 1000;
 const DELIVERY_STATES = ["sending","accepted","uncertain"];
 const digest = (s) => createHash("sha256").update(s).digest("hex");
@@ -23,7 +39,7 @@ const rows = (s) => {
   return [];
 };
 function valid(s) {
-  if (!s || typeof s !== "object") return false;
+  if (!s || typeof s !== "object" || (Object.hasOwn(s,"trialDeadline") && !deadlineValue(s.trialDeadline))) return false;
   if (!Object.hasOwn(s,"invites")) return Boolean(legacy(s));
   if (!Array.isArray(s.invites) || s.invites.length > LIMIT) return false;
   const ids = new Set(), hashes = new Set(), members = new Set();
@@ -70,13 +86,26 @@ function createPilot({store, now = Date.now, generate = () => randomBytes(16).to
     save(state,entries);
     return {value:"registered",changed:true};
   }
+  const trialAt = (state,at)=>({
+    deadline:state.trialDeadline || null,
+    expired:Boolean(state.trialDeadline && state.trialDeadline <= at),
+    limit:TRIAL_LIMIT,
+  });
   return {
+    trialStatus:()=>store.inspect(state=>trialAt(state,now())),
+    changeDeadline:(input)=>store.transact(state=>{
+      const deadline = parseDeadline(input);
+      if (deadline === null || deadline <= now()) return {value:false,changed:false};
+      const changed = state.trialDeadline !== deadline;
+      state.trialDeadline = deadline;
+      return {value:true,changed};
+    }),
     status:()=>store.inspect(state=>{
       const at = now();
       const entries = active(state,at).map(r=>({id:r.id,state:r.member?"enrolled":"pending",
         until:r.member?null:r.until, target:r.target,
         delivery:r.delivery === "sending" && at >= r.sendStartedAt + SEND_WINDOW ? "uncertain" : r.delivery}));
-      return {entries,limit:LIMIT,available:LIMIT-entries.length};
+      return {entries,limit:LIMIT,available:LIMIT-entries.length,trial:trialAt(state,at)};
     }),
     issue:(recipient)=>store.transact(state=>{
       const at = now(), entries = active(state,at);
@@ -88,7 +117,7 @@ function createPilot({store, now = Date.now, generate = () => randomBytes(16).to
         return {value:{state:"already"},changed:false};
       }
       if (entries.length >= LIMIT) return {value:{state:"full"},changed:false};
-      const key = generate(), hash = digest(key), id = part(hash), until = at+TTL;
+      const key = generate(), hash = digest(key), id = part(hash), until = at+INVITE_TTL;
       if (!KEY.test(key) || rows(state).some(r=>r.id===id || r.hash===hash)) throw Error("Could not generate invite");
       const row = {id,hash,until,member:null};
       if (target) Object.assign(row,{target,delivery:"sending",sendStartedAt:at});
@@ -138,8 +167,16 @@ function commandHandler({pilot,reply}) {
         await pilot.eligible(id) ? "registered" : claimCommand ? "invalid" : "invitation_only";
       if (status === "unknown") return false;
       const heading = "【ChatGPT–LINE連携】";
+      let registered;
+      if (status === "registered") {
+        const trial = await pilot.trialStatus();
+        const expiry = trial.deadline
+          ? (trial.expired ? "試用の利用期限は終了しました。\n設定されていた利用期限：" : "試用の利用期限：")+formatDeadline(trial.deadline)
+          : "試用の利用期限：未設定";
+        registered = "モニター登録済みです。\n"+expiry+"\n通知は試用期間中に合計"+trial.limit+"通までの予定です。\n現在は登録のみで、ChatGPTとの連携・通知はまだ利用できません。";
+      }
       const body = {
-        registered:"モニター登録済みです。\n試用期間は利用開始から72時間、通知は期間中に合計20通までの予定です。\n現在は登録のみで、利用はまだ始まっていません。開始時にあらためてご案内します。",
+        registered,
         invalid:"この招待は利用できません。招待の有効期限と、招待が届いたLINEアカウントをご確認ください。",
         prefix_required:"手動発行の招待は、案内された「/通知招待」から始まる1行をそのまま送ってください。",
         invitation_only:"モニターは招待制です。招待を受けた方は、案内された招待コードをこのトークに送り返してください。",
@@ -153,4 +190,4 @@ function commandHandler({pilot,reply}) {
     return true;
   };
 }
-module.exports = { empty, valid, createPilot, commandHandler, recipientFingerprint };
+module.exports = { empty, valid, createPilot, commandHandler, recipientFingerprint, deadlineInput, formatDeadline, parseDeadline };
