@@ -50,6 +50,8 @@ function createNotificationUi(service = notifier) {
         </form></section>
         <section class="card"><h3>現在の利用状況</h3><p>${esc(cfg.used)} / ${esc(cfg.dailyLimit)}通使用</p>
         <p class="sub">次の枠への切り替え ${esc(clock(cfg.resetAt))}（日本時間）</p></section>
+        <section class="card"><h3>通知連携のモニター</h3>
+        <p><a class="btn" href="/operator/notifications/invites">招待を管理する</a></p></section>
         <section class="card"><h3>チャットを許可する</h3>
         <p>${operator() ? "チャットが発行した「通知許可」の1行を、ご自身のLINEから栄一 LINE公式へ一度だけ送ってください。" : "この環境では管理者のLINEが未設定です。"}</p>
         <p>許可した日の翌日 ${esc(cfg.cutoff)} までは同じ許可を使えます。送信先は管理者本人のみです。</p>
