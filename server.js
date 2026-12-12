@@ -13,6 +13,7 @@ const healthRoutes = require("./routes/health");
 const operatorPanelRoutes = require("./routes/operatorPanel");
 const operatorHistoryRoutes = require("./routes/operatorHistory");
 const { createNotificationApi, createNotificationUi } = require("./routes/operatorNotification");
+const { createInviteUi, consumeInviteCommand } = require("./routes/notificationInvite");
 const { consumeCommand } = require("./notifications/operatorTest");
 const handoffRoutes = require("./routes/handoffs");
 const { validLineSignature } = require("./middleware/lineWebhookSignature");
@@ -62,6 +63,7 @@ app.use(express.urlencoded({ extended: false }));
 app.use("/", healthRoutes);
 app.use("/operator/handoffs", basicAuth, handoffRoutes);
 app.use("/operator/conversations", basicAuth, operatorHistoryRoutes);
+app.use("/operator/notifications/invites", basicAuth, createInviteUi());
 app.use("/operator/notifications", basicAuth, createNotificationUi());
 app.use("/api/notifications", createNotificationApi());
 app.use("/operator", basicAuth, operatorPanelRoutes);
@@ -106,7 +108,9 @@ app.post("/webhook", async (req, res) => {
         log(
           `➡️  [${rid}] handleEvent start idx=${idx} type=${ev.type} msgType=${ev.message?.type}`
         );
-        if (!await consumeCommand(ev, verified)) await handleEvent(ev, { tone });
+        if (!await consumeInviteCommand(ev, verified) && !await consumeCommand(ev, verified)) {
+          await handleEvent(ev, { tone });
+        }
         log(`✅ [${rid}] handleEvent done  idx=${idx}`);
       })
     );
