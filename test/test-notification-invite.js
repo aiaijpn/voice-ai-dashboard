@@ -7,6 +7,7 @@ const {empty,valid,createPilot,commandHandler} = require("../notifications/invit
 const {createInviteUi} = require("../routes/notificationInvite");
 const {createNotificationStore} = require("../repositories/operatorNotificationRepository");
 const basicAuth = require("../middleware/basicAuth");
+const {frame} = require("../views/operator");
 const a="U"+"a".repeat(32), b="U"+"b".repeat(32), key="c".repeat(32);
 function memory() {
   const state=empty();
@@ -105,5 +106,10 @@ test("invite page is private, origin-protected, and displays the key only upon i
   assert.equal(issue.headers.get("cache-control"),"no-store");
   assert.match(await issue.text(),new RegExp("/通知招待 "+key));
   const view=await fetch(url,{headers:{authorization}});
-  assert.ok(!(await view.text()).includes(key));
+  const html = await view.text();
+  assert.ok(!html.includes(key));
+  const link = '<a href="/operator/notifications/invites"';
+  const menu = (page)=>page.match(/<nav aria-label="全画面メニュー">([\s\S]*?)<\/nav>/)?.[1];
+  assert.ok(menu(frame("相談対応", "", "home")).includes(link + '>通知連携の招待</a>'));
+  assert.ok(menu(html).includes(link + ' aria-current="page">通知連携の招待</a>'));
 });
