@@ -3,6 +3,7 @@ const {test} = require("node:test");
 const assert = require("node:assert/strict");
 const {once} = require("node:events");
 const {createHash} = require("node:crypto");
+const vm = require("node:vm");
 const express = require("express");
 const {empty,valid,createPilot,commandHandler} = require("../notifications/invitePilot");
 const {createInviteUi} = require("../routes/notificationInvite");
@@ -204,6 +205,35 @@ test("invite UI sends one fixed private LINE invite, shows acceptance and enroll
   assert.match(page,/招待専用の画面/);
   assert.match(page,/選んだ相手/);
   assert.ok(!page.includes("他のBot"));
+  assert.match(page,/<input type="checkbox" name="recipient"/);
+  assert.doesNotMatch(page,/<input type="radio" name="recipient"/);
+  assert.match(page,/invite-choice input\[type=checkbox\] \{width:20px;/);
+  assert.match(page,/<strong>選んだ相手<\/strong>/);
+  assert.ok(page.indexOf('id="invite-preview-title"') < page.indexOf('aria-label="招待先名簿"'));
+  assert.ok(page.indexOf("モニターにご招待します。") < page.indexOf('aria-label="招待先名簿"'));
+  const script = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].find(x=>x[1].includes("invite-search"))[1];
+  const boxes = ["選んだ相手","結果不明の相手"].map(label=>({name:"recipient",dataset:{label},checked:false}));
+  const rows = boxes.map(b=>({textContent:b.dataset.label,querySelector:()=>b}));
+  const events = {}, search = {value:"",addEventListener:(event,run)=>{events[event]=run;}};
+  const emptyLabel = {}, pick = {}, sendButton = {};
+  const fields = {
+    "invite-send":{querySelectorAll:()=>rows,querySelector:()=>boxes.find(b=>b.checked),addEventListener:(name,fn)=>{events[name]=fn;}},
+    "invite-search":search, "invite-no-match":emptyLabel, "invite-recipient-label":pick, "invite-submit":sendButton,
+  };
+  vm.runInNewContext(script,{document:{getElementById:id=>fields[id]}});
+  assert.ok(rows.every(r=>!r.hidden));
+  assert.equal(sendButton.disabled,true);
+  boxes[0].checked=true; events.change({target:boxes[0]});
+  assert.equal(pick.textContent,"選んだ相手");
+  boxes[1].checked=true; events.change({target:boxes[1]});
+  assert.equal(boxes[0].checked,false);
+  assert.equal(pick.textContent,"結果不明の相手");
+  assert.equal(sendButton.disabled,false);
+  boxes[1].checked=false; events.change({target:boxes[1]});
+  search.value="存在しない"; events.input();
+  assert.equal(emptyLabel.hidden,false);
+  search.value=""; events.input();
+  assert.ok(rows.every(r=>!r.hidden));
   assert.equal(deliveries.length,0);
   const selected=new URLSearchParams({recipient:keyOf(people[0])});
   assert.equal((await post(selected,{origin})).status,401);

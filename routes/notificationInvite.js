@@ -25,19 +25,40 @@ const messages = new Map([
   ["cleared","招待またはモニター登録を取り消しました。"],
   ["unchanged","取り消しませんでした。送信中の場合は一覧が更新されてから確認してください。"],
 ]);
+const inviteStyle = `<style>
+#invite-send .invite-preview {margin:0; overflow-wrap:anywhere; white-space:pre-wrap}
+#invite-send .invite-choices {max-height:230px; overflow:auto}
+#invite-send .invite-choice {display:flex; align-items:center; gap:10px; min-height:48px; padding:7px 10px}
+#invite-send .invite-choice[hidden], #invite-send [hidden] {display:none}
+#invite-send .invite-choice input[type=checkbox] {width:20px; height:20px; margin:0; flex:0 0 20px; accent-color:var(--deep)}
+#invite-send .invite-contact {display:block; min-width:0; color:var(--ink); overflow-wrap:anywhere}
+#invite-send .invite-contact strong, #invite-send .invite-contact small {display:block}
+#invite-send .invite-selection {margin:8px 0}
+#invite-submit {min-height:44px}
+</style>`;
 const lookup = `<script>(() => {
   const form=document.getElementById("invite-send"), search=document.getElementById("invite-search");
   if(!form || !search) return;
-  const rows=[...form.querySelectorAll(".choice")];
+  const rows=[...form.querySelectorAll(".invite-choice")];
+  const empty=document.getElementById("invite-no-match");
   const pick=document.getElementById("invite-recipient-label"), submit=document.getElementById("invite-submit");
   function update(){
     const query=search.value.trim().toLocaleLowerCase(), current=form.querySelector("input[name=recipient]:checked");
     for(const row of rows) row.hidden=!row.querySelector("input").checked && !row.textContent.toLocaleLowerCase().includes(query);
+    if(empty) empty.hidden=rows.some(row=>!row.hidden);
     pick.textContent=current ? current.dataset.label : "未選択";
     if(submit) submit.disabled=!current;
   }
   search.addEventListener("input",update);
-  form.addEventListener("change",update);
+  form.addEventListener("change",({target})=>{
+    if(target.name==="recipient" && target.checked){
+      for(const row of rows){
+        const input=row.querySelector("input");
+        if(input!==target) input.checked=false;
+      }
+    }
+    update();
+  });
   form.addEventListener("submit",()=>{if(submit) submit.disabled=true;});
   update();
 })();</script>`;
@@ -64,8 +85,8 @@ function createInviteUi(service=pilot,{
       const names=new Map((people||[]).map(r=>[recipientFingerprint(r.userId),r.alias]));
       const choices=(people||[]).map(r=>{
         const reserved=used.has(recipientFingerprint(r.userId));
-        return `<label class="choice"><input type="radio" name="recipient" value="${esc(keyOf(r))}" data-label="${esc(r.alias)}"${reserved?" disabled":""} required>
-          <span>${esc(r.alias)}<small>${esc(r.botId)} · …${esc(r.userId.slice(-6))}${reserved?" · 招待状況を確認":""}</small></span></label>`;
+        return `<label class="choice invite-choice"><input type="checkbox" name="recipient" value="${esc(keyOf(r))}" data-label="${esc(r.alias)}"${reserved?" disabled":""}>
+          <span class="invite-contact"><strong>${esc(r.alias)}</strong><small>${esc(r.botId)} · …${esc(r.userId.slice(-6))}${reserved?" · 招待状況を確認":""}</small></span></label>`;
       }).join("");
       const cards=entries.map(({id,state,until,target,delivery})=>{
         const deliveryText={sending:"送信処理中",accepted:"LINE受付済み",uncertain:"LINE受付を確認できません"}[delivery] ||
@@ -77,16 +98,19 @@ function createInviteUi(service=pilot,{
           ${state==="pending" ? '<p>有効期限：'+esc(clock(until))+'（日本時間）</p>' : ""}
           ${delivery==="sending" ? "" : `<form method="post" action="${base}/clear/${esc(id)}"><button>${state==="enrolled" ? "このモニター登録を取り消す" : "この招待を取り消す"}</button></form>`}</section>`;
       }).join("");
-      return wrap(res,200,`<style>.choice[hidden]{display:none}</style>
+      return wrap(res,200,`${inviteStyle}
         <p class="sub">招待専用の画面です。通常のメッセージ送信とは別です。</p>
         <div id="invite-result">${messages.has(req.query.result)?'<p role="status" class="status">'+esc(messages.get(req.query.result))+'</p>':""}</div>
         <p class="status">使用中 ${esc(entries.length)} / ${esc(limit)} 枠（空き ${esc(available)} 枠）</p>
         <form id="invite-send" method="post" action="${base}/send">
-        <section class="card lead"><h3>1. 招待する相手を選ぶ</h3>
-        ${choices ? `<label class="label">名前・Bot ID・ID末尾で検索<input id="invite-search" type="search"></label><div class="choices">${choices}</div>` :
-          '<p class="sub">'+(people?"このLINE公式の宛先帳に登録済みの相手がいません。":"宛先帳を読み込めません。時間をおいて開き直してください。")+'</p>'}</section>
-        <section class="card"><h3>2. 招待状を確認して送る</h3><p>招待先：<strong id="invite-recipient-label">未選択</strong></p>
-        <pre>${esc(inviteMessage("［送信時に個別コードを発行］"))}</pre>
+        <section class="card lead" aria-labelledby="invite-preview-title"><h3 id="invite-preview-title">1. 送信する招待文</h3>
+        <pre class="invite-preview">${esc(inviteMessage("［送信時に個別コードを発行］"))}</pre></section>
+        <section class="card"><h3>2. 名簿から1人選んで送る</h3>
+        ${choices ? `<label class="label">名前・Bot ID・ID末尾で検索（任意）<input id="invite-search" type="search" placeholder="空欄のままで名簿を表示"></label>
+          <div class="choices invite-choices" role="group" aria-label="招待先名簿">${choices}</div>
+          <p id="invite-no-match" class="sub" hidden>検索条件に合う人はいません。</p>` :
+          '<p class="sub">'+(people?"このLINE公式の宛先帳に登録済みの相手がいません。":"宛先帳を読み込めません。時間をおいて開き直してください。")+'</p>'}
+        <p class="invite-selection" aria-live="polite">招待先：<strong id="invite-recipient-label">未選択</strong></p>
         ${choices && available>0?'<button id="invite-submit" class="primary">この1人に招待を発行して送る</button>':""}
         <p class="sub">${available?"参加登録の案内だけを送ります。ChatGPT接続や作業通知は行いません。":"空き枠がありません。"}</p></section></form>
         <h3>3. 招待と登録の状況を見る</h3>${cards || '<p>有効な招待・登録はまだありません。</p>'}
