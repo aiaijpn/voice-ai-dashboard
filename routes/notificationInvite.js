@@ -14,7 +14,7 @@ const pilot = createPilot({store:createNotificationStore({
 const consumeInviteCommand = commandHandler({pilot,reply:sendReply});
 const base = "/operator/notifications/invites";
 const intro = "ChatGPT–LINE通知連携のモニターにご招待します。";
-const instructions = "登録するには、下の1行をこのトークに送り返してください。コードは発行から72時間、1回だけ有効です。今回はモニター登録のみです。";
+const instructions = "登録するには、下の招待コマンドか、コード部分だけをこのトークに送り返してください。招待は発行から72時間、1回限りです。今回はモニター登録のみです。";
 const inviteMessage = (key) => `${intro}\n\n${instructions}\n\n/通知招待 ${key}`;
 const messages = new Map([
   ["accepted","LINEが招待を受け付けました。登録状況は下の一覧で確認できます。"],

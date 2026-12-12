@@ -94,7 +94,8 @@ test("only signed direct LINE commands get handled; plain chat remains unchanged
   await handle(claim,true);
   assert.equal(await pilot.eligible(a),true);
   await handle(event("/通知連携"),true);
-  assert.match(replies.at(-1),/登録済み.*まだ利用できません/);
+  assert.match(replies.at(-1),/^【ChatGPT–LINE連携】/);
+  assert.match(replies.at(-1),/モニター登録済み[\s\S]*開始から72時間[\s\S]*合計20通[\s\S]*利用はまだ始まっていません/);
   assert.ok(!replies.join("").includes(key));
 });
 test("production and staging invite records remain separate and survive service restart",async()=>{
@@ -261,4 +262,34 @@ test("invite UI sends one fixed private LINE invite, shows acceptance and enroll
   assert.match(await get(),/参加待ち · LINE受付を確認できません/);
   assert.match((await post(other)).headers.get("location"),/result=already/);
   assert.deepEqual(deliveries.map(x=>x.id),[a,b]);
+});
+
+
+test("code-only reply registers the named recipient and answers with pilot terms",async()=>{
+  const {pilot,advance}=fixture(), replies=[];
+  const handle=commandHandler({pilot,reply:async(token, messages)=>{replies.push(messages[0].text);}});
+  const event=(userId,text)=>({type:"message",message:{type:"text",text},source:{type:"user",userId},replyToken:"fake"});
+  const direct=await pilot.issue(a), manual=await pilot.issue();
+  assert.equal(await handle(event(a,"f".repeat(32)),true),false);
+  assert.equal(replies.length,0);
+  assert.equal(await handle(event(a,direct.key),false),true);
+  assert.equal(replies.length,0);
+  assert.equal(await handle(event(b,direct.key),true),true);
+  assert.match(replies.at(-1),/^【ChatGPT–LINE連携】[\s\S]*利用できません/);
+  assert.equal(await pilot.eligible(b),false);
+  assert.equal(await pilot.eligible(a),false);
+  await handle(event(b,manual.key),true);
+  assert.match(replies.at(-1),/「\/通知招待」から始まる1行/);
+  assert.equal(await pilot.eligible(b),false);
+  assert.equal(await handle(event(a,direct.key),true),true);
+  assert.equal(await pilot.eligible(a),true);
+  assert.match(replies.at(-1),/^【ChatGPT–LINE連携】[\s\S]*モニター登録済み[\s\S]*開始から72時間[\s\S]*合計20通[\s\S]*利用はまだ始まっていません/);
+  assert.ok(!replies.join("").includes(direct.key));
+  await handle(event(a,"/通知連携"),true);
+  assert.match(replies.at(-1),/合計20通/);
+  const expires=await pilot.issue(b);
+  advance(72*60*60*1000);
+  await handle(event(b,expires.key),true);
+  assert.match(replies.at(-1),/有効期限/);
+  assert.equal(await pilot.eligible(b),false);
 });
