@@ -95,7 +95,7 @@ test("only signed direct LINE commands get handled; plain chat remains unchanged
   assert.equal(await pilot.eligible(a),true);
   await handle(event("/通知連携"),true);
   assert.match(replies.at(-1),/^【ChatGPT–LINE連携】/);
-  assert.match(replies.at(-1),/モニター登録済み[\s\S]*試用の利用期限：未設定[\s\S]*合計20通[\s\S]*まだ利用できません/);
+  assert.match(replies.at(-1),/モニター登録済み[\s\S]*試用の利用期限：未設定[\s\S]*合計20通[\s\S]*現在は利用できません/);
   assert.ok(!replies.join("").includes(key));
 });
 test("production and staging invite records remain separate and survive service restart",async()=>{
@@ -292,7 +292,7 @@ test("code-only reply registers the named recipient and answers with pilot terms
   assert.equal(await pilot.eligible(b),false);
   assert.equal(await handle(event(a,direct.key),true),true);
   assert.equal(await pilot.eligible(a),true);
-  assert.match(replies.at(-1),/^【ChatGPT–LINE連携】[\s\S]*モニター登録済み[\s\S]*試用の利用期限：未設定[\s\S]*合計20通[\s\S]*まだ利用できません/);
+  assert.match(replies.at(-1),/^【ChatGPT–LINE連携】[\s\S]*モニター登録済み[\s\S]*試用の利用期限：未設定[\s\S]*合計20通[\s\S]*現在は利用できません/);
   assert.ok(!replies.join("").includes(direct.key));
   await handle(event(a,"/通知連携"),true);
   assert.match(replies.at(-1),/合計20通/);

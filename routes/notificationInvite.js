@@ -8,9 +8,15 @@ const { contacts, validContact, keyOf } = require("../repositories/operatorConta
 const { createNotificationStore } = require("../repositories/operatorNotificationRepository");
 const { empty, valid, createPilot, commandHandler, recipientFingerprint, deadlineInput, formatDeadline } = require("../notifications/invitePilot");
 
-const pilot = createPilot({store:createNotificationStore({
+const {createMonitorDelivery,connectionCommand} = require("../notifications/monitorDelivery");
+
+const inviteStore=createNotificationStore({
   tabPrefix:"notification_invite_pilot", magic:"notification-invite-v1", initial:empty, validate:valid,
-})});
+});
+const pilot = createPilot({store:inviteStore});
+const monitorDelivery=createMonitorDelivery({store:inviteStore,deliver:async(id,text,retryKey)=>
+  (await sendPush(id,[{type:"text",text}],{retryKey})).success===true});
+const consumeConnectionCommand=connectionCommand(monitorDelivery,sendReply);
 const consumeInviteCommand = commandHandler({pilot,reply:sendReply});
 const base = "/operator/notifications/invites";
 const intro = "ChatGPT–LINE通知連携のモニターにご招待します。";
@@ -115,7 +121,7 @@ function createInviteUi(service=pilot,{
           '<p class="sub">'+(people?"このLINE公式の宛先帳に登録済みの相手がいません。":"宛先帳を読み込めません。時間をおいて開き直してください。")+'</p>'}
         <p class="invite-selection" aria-live="polite">招待先：<strong id="invite-recipient-label">未選択</strong></p>
         ${choices && available>0?'<button id="invite-submit" class="primary">この1人に招待を発行して送る</button>':""}
-        <p class="sub">${available?"参加登録の案内だけを送ります。ChatGPT接続や作業通知は行いません。":"空き枠がありません。"}</p></section></form>
+        <p class="sub">${available?"参加登録の招待を送ります。接続の許可はモニター本人が行います。":"空き枠がありません。"}</p></section></form>
         <h3>3. 招待と登録の状況を見る</h3>${cards || '<p>有効な招待・登録はまだありません。</p>'}
         <section class="card" id="invite-trial-settings"><h3>試用の利用期限</h3>
         ${["deadline_saved","deadline_invalid"].includes(req.query.result)?'<p role="status" class="status">'+esc(messages.get(req.query.result))+'</p>':""}
@@ -169,4 +175,4 @@ function createInviteUi(service=pilot,{
   });
   return router;
 }
-module.exports={createInviteUi,consumeInviteCommand};
+module.exports={createInviteUi,consumeInviteCommand,consumeConnectionCommand,monitorDelivery};
