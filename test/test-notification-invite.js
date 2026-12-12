@@ -2,6 +2,7 @@
 const {test} = require("node:test");
 const assert = require("node:assert/strict");
 const {once} = require("node:events");
+const {createHash} = require("node:crypto");
 const express = require("express");
 const {empty,valid,createPilot,commandHandler} = require("../notifications/invitePilot");
 const {createInviteUi} = require("../routes/notificationInvite");
@@ -9,38 +10,67 @@ const {createNotificationStore} = require("../repositories/operatorNotificationR
 const basicAuth = require("../middleware/basicAuth");
 const {frame} = require("../views/operator");
 const a="U"+"a".repeat(32), b="U"+"b".repeat(32), key="c".repeat(32);
-function memory() {
-  const state=empty();
+function memory(state=empty()) {
   return {state, inspect:async fn=>fn(state),transact:async fn=>fn(state).value};
 }
-function fixture() {
-  let now=100;
-  const store=memory(),pilot=createPilot({store,now:()=>now,generate:()=>key});
+function fixture(initial) {
+  let now=100, index=0;
+  const store=memory(initial),pilot=createPilot({store,now:()=>now,generate:()=>index++===0?key:String(index).padStart(32,"0")});
   return {pilot,store,advance:(ms)=>{now+=ms;}};
 }
-test("single outstanding invite, 24-hour expiration, no raw key stored",async()=>{
+test("five simultaneous invites, 72-hour expiration, no raw key stored",async()=>{
   const {pilot,store,advance}=fixture();
-  assert.equal((await pilot.status()).state,"empty");
-  assert.deepEqual(await pilot.issue(),{state:"issued",key,until:86400100});
+  assert.equal((await pilot.status()).available,5);
+  const issued=await Promise.all(Array.from({length:5},()=>pilot.issue()));
+  assert.equal(new Set(issued.map(x=>x.key)).size,5);
+  assert.equal(issued[0].key,key);
+  assert.equal(issued[0].until,259200100);
   assert.equal(valid(store.state),true);
   assert.ok(!JSON.stringify(store.state).includes(key));
-  assert.equal((await pilot.issue()).state,"pending");
-  advance(86400000);
+  assert.equal((await pilot.issue()).state,"full");
+  advance(259199999);
+  assert.equal((await pilot.status()).available,0);
+  advance(1);
   assert.equal(await pilot.claim(a,key),false);
+  assert.equal((await pilot.status()).available,5);
   assert.equal((await pilot.issue()).state,"issued");
 });
-test("redemption binds exactly one user and revocation resets the slot",async()=>{
+test("one user per key, and individual revocation leaves other participants intact",async()=>{
   const {pilot,store}=fixture();
-  await pilot.issue();
+  const first=await pilot.issue(), second=await pilot.issue();
   assert.equal(await pilot.claim(a,"f".repeat(32)),false);
   assert.deepEqual(await Promise.all([pilot.claim(a,key),pilot.claim(b,key)]),[true,false]);
+  assert.equal(await pilot.claim(a,second.key),true);
+  assert.equal(await pilot.claim(b,second.key),true);
   assert.equal(await pilot.eligible(a),true);
-  assert.equal(await pilot.eligible(b),false);
-  assert.equal((await pilot.issue()).state,"enrolled");
+  assert.equal(await pilot.eligible(b),true);
+  assert.equal((await pilot.status()).available,3);
   assert.ok(!JSON.stringify(store.state).includes(a));
-  await pilot.clear();
+  assert.equal(await pilot.clear("not-an-id"),false);
+  assert.equal(await pilot.clear(first.id),true);
   assert.equal(await pilot.eligible(a),false);
+  assert.equal(await pilot.eligible(b),true);
   assert.equal(await pilot.claim(a,key),false);
+  assert.equal((await pilot.status()).available,4);
+});
+test("legacy pending invite retains its original deadline and existing enrollment survives migration",async()=>{
+  const digest=s=>createHash("sha256").update(s).digest("hex");
+  const pending={pending:{hash:digest(key),until:86400100},member:null};
+  assert.equal(valid(pending),true);
+  const old=fixture(pending);
+  assert.equal((await old.pilot.status()).entries[0].until,86400100);
+  assert.equal(await old.pilot.claim(a,key),true);
+  assert.equal(await old.pilot.eligible(a),true);
+  const enrolled={pending:null,member:digest(a)};
+  assert.equal(valid(enrolled),true);
+  const next=fixture(enrolled);
+  assert.equal((await next.pilot.status()).available,4);
+  assert.equal(await next.pilot.eligible(a),true);
+  const issued=await next.pilot.issue();
+  assert.equal(valid(enrolled),true);
+  assert.equal(await next.pilot.claim(b,issued.key),true);
+  assert.equal(await next.pilot.eligible(a),true);
+  assert.equal(await next.pilot.eligible(b),true);
 });
 test("only signed direct LINE commands get handled; plain chat remains unchanged",async()=>{
   const {pilot}=fixture(), replies=[];
@@ -79,7 +109,7 @@ test("production and staging invite records remain separate and survive service 
     getSpreadsheet:()=>"fake",getClient:()=>({spreadsheets}),getEnv:()=>env,
     tabPrefix:"notification_invite_pilot",magic:"notification-invite-v1",initial:empty,validate:valid,
   })});
-  assert.equal((await create("production").status()).state,"empty");
+  assert.equal((await create("production").status()).available,5);
   assert.equal(tabs.size,0);
   await create("production").issue();
   assert.equal(await create("staging").claim(a,key),false);
@@ -108,6 +138,12 @@ test("invite page is private, origin-protected, and displays the key only upon i
   const view=await fetch(url,{headers:{authorization}});
   const html = await view.text();
   assert.ok(!html.includes(key));
+  assert.match(html,/使用中 1 \/ 5 枠/);
+  const [{id}] = (await pilot.status()).entries;
+  assert.ok(html.includes(url.split(origin)[1]+"/clear/"+id));
+  assert.equal((await fetch(url+"/clear/"+id,{method:"POST",headers:{authorization,origin:"https://unrelated.example"}})).status,403);
+  assert.equal((await fetch(url+"/clear/"+id,{method:"POST",headers:{authorization,origin},redirect:"manual"})).status,303);
+  assert.equal((await pilot.status()).available,5);
   const link = '<a href="/operator/notifications/invites"';
   const menu = (page)=>page.match(/<nav aria-label="全画面メニュー">([\s\S]*?)<\/nav>/)?.[1];
   assert.ok(menu(frame("相談対応", "", "home")).includes(link + '>通知連携の招待</a>'));
