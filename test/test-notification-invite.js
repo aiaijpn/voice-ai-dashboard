@@ -7,6 +7,7 @@ const express = require("express");
 const {empty,valid,createPilot,commandHandler} = require("../notifications/invitePilot");
 const {createInviteUi} = require("../routes/notificationInvite");
 const {createNotificationStore} = require("../repositories/operatorNotificationRepository");
+const {keyOf} = require("../repositories/operatorContacts");
 const basicAuth = require("../middleware/basicAuth");
 const {frame} = require("../views/operator");
 const a="U"+"a".repeat(32), b="U"+"b".repeat(32), key="c".repeat(32);
@@ -122,7 +123,8 @@ test("invite page is private, origin-protected, and displays the key only upon i
   const old={BASIC_USER:process.env.BASIC_USER,BASIC_PASS:process.env.BASIC_PASS,
     HANDOFF_PUBLIC_URL:process.env.HANDOFF_PUBLIC_URL};
   process.env.BASIC_USER="test"; process.env.BASIC_PASS="invite";
-  const app=express(); app.use("/operator/notifications/invites",basicAuth,createInviteUi(pilot));
+  const app=express(); app.use(express.urlencoded({extended:false}));
+  app.use("/operator/notifications/invites",basicAuth,createInviteUi(pilot,{book:{list:async()=>[]}}));
   const server=app.listen(0,"127.0.0.1"); await once(server,"listening");
   const origin="http://127.0.0.1:"+server.address().port;
   process.env.HANDOFF_PUBLIC_URL=origin;
@@ -148,4 +150,85 @@ test("invite page is private, origin-protected, and displays the key only upon i
   const menu = (page)=>page.match(/<nav aria-label="全画面メニュー">([\s\S]*?)<\/nav>/)?.[1];
   assert.ok(menu(frame("相談対応", "", "home")).includes(link + '>通知連携の招待</a>'));
   assert.ok(menu(html).includes(link + ' aria-current="page">通知連携の招待</a>'));
+});
+
+test("target-bound invite survives timeout but a second request cannot resend",async()=>{
+  const {pilot,store,advance}=fixture();
+  const issued=await pilot.issue(a);
+  assert.equal(await pilot.claim(b,issued.key),false);
+  assert.equal((await pilot.issue(a)).state,"already");
+  assert.equal(await pilot.clear(issued.id),false);
+  assert.equal(valid(store.state),true);
+  assert.equal((await pilot.status()).entries[0].delivery,"sending");
+  assert.ok(!JSON.stringify(store.state).includes(a));
+  assert.ok(!JSON.stringify(store.state).includes(issued.key));
+  advance(30001);
+  assert.equal((await pilot.status()).entries[0].delivery,"uncertain");
+  assert.equal((await pilot.issue(a)).state,"already");
+  assert.equal(await pilot.claim(a,issued.key),true);
+  assert.equal(await pilot.finishDelivery(issued.id,true),true);
+  assert.equal((await pilot.status()).entries[0].state,"enrolled");
+  assert.equal((await pilot.status()).entries[0].delivery,"accepted");
+});
+
+test("invite UI sends one fixed private LINE invite, shows acceptance and enrollment, and keeps unknown outcomes visible",async(t)=>{
+  const {pilot}=fixture(), deliveries=[];
+  const env={BASIC_USER:process.env.BASIC_USER,BASIC_PASS:process.env.BASIC_PASS,
+    HANDOFF_PUBLIC_URL:process.env.HANDOFF_PUBLIC_URL};
+  process.env.BASIC_USER="test"; process.env.BASIC_PASS="invite";
+  const people=[
+    {userId:a,botId:"test-bot",alias:"選んだ相手"},
+    {userId:b,botId:"test-bot",alias:"結果不明の相手"},
+    {userId:"U"+"e".repeat(32),botId:"other-bot",alias:"他のBot"},
+  ];
+  const app=express();
+  app.use(express.urlencoded({extended:false}));
+  app.use("/operator/notifications/invites",basicAuth,createInviteUi(pilot,{
+    book:{list:async()=>people},botId:()=>"test-bot",
+    send:async(id,msg,options)=>{
+      if(id===a) assert.ok((await pilot.status()).entries.some(e=>e.delivery==="sending"));
+      deliveries.push({id,msg,options});
+      if(id===b) throw Error("simulated timeout");
+      return {success:true};
+    },
+  }));
+  const server=app.listen(0,"127.0.0.1");await once(server,"listening");
+  const origin="http://127.0.0.1:"+server.address().port;
+  process.env.HANDOFF_PUBLIC_URL=origin;
+  t.after(()=>{server.close();for(const [k,v] of Object.entries(env)){if(v===undefined)delete process.env[k];else process.env[k]=v;}});
+  const base=origin+"/operator/notifications/invites";
+  const authorization="Basic "+Buffer.from("test:invite").toString("base64");
+  const get=async()=>await (await fetch(base,{headers:{authorization}})).text();
+  const post=(body,headers={authorization,origin})=>fetch(base+"/send",{method:"POST",headers,body,redirect:"manual"});
+  let page=await get();
+  assert.match(page,/招待専用の画面/);
+  assert.match(page,/選んだ相手/);
+  assert.ok(!page.includes("他のBot"));
+  assert.equal(deliveries.length,0);
+  const selected=new URLSearchParams({recipient:keyOf(people[0])});
+  assert.equal((await post(selected,{origin})).status,401);
+  assert.equal((await post(selected,{authorization,origin:"https://unrelated.example"})).status,403);
+  assert.match((await post(new URLSearchParams({recipient:keyOf(people[2])}))).headers.get("location"),/result=invalid/);
+  assert.match((await post(new URLSearchParams([["recipient",keyOf(people[0])],["recipient",keyOf(people[1])]]))).headers.get("location"),/result=invalid/);
+  assert.equal(deliveries.length,0);
+  const simultaneous=await Promise.all([post(selected),post(selected)]);
+  assert.deepEqual(simultaneous.map(r=>r.headers.get("location").split("result=")[1].split("#")[0]).sort(),["accepted","already"]);
+  assert.equal(deliveries.length,1);
+  assert.equal(deliveries[0].id,a);
+  assert.equal(deliveries[0].msg.length,1);
+  assert.match(deliveries[0].msg[0].text,new RegExp("/通知招待 "+key+"$"));
+  assert.match(deliveries[0].options.retryKey,/^[a-f0-9-]{36}$/);
+  page=await get();
+  assert.match(page,/参加待ち · LINE受付済み/);
+  assert.ok(!page.includes(key));
+  assert.equal(await pilot.claim(b,key),false);
+  const consume=commandHandler({pilot,reply:async()=>{}});
+  await consume({type:"message",message:{type:"text",text:"/通知招待 "+key},
+    source:{type:"user",userId:a},replyToken:"fake"},true);
+  assert.match(await get(),/登録済み · LINE受付済み/);
+  const other=new URLSearchParams({recipient:keyOf(people[1])});
+  assert.match((await post(other)).headers.get("location"),/result=uncertain/);
+  assert.match(await get(),/参加待ち · LINE受付を確認できません/);
+  assert.match((await post(other)).headers.get("location"),/result=already/);
+  assert.deepEqual(deliveries.map(x=>x.id),[a,b]);
 });

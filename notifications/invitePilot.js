@@ -6,8 +6,11 @@ const DIGEST = /^[0-9a-f]{64}$/;
 const SLOT = /^[0-9a-f]{16}$/;
 const LIMIT = 5;
 const TTL = 72 * 60 * 60 * 1000;
+const SEND_WINDOW = 30 * 1000;
+const DELIVERY_STATES = ["sending","accepted","uncertain"];
 const digest = (s) => createHash("sha256").update(s).digest("hex");
 const empty = () => ({ invites:[] });
+const recipientFingerprint = (id) => digest(id.toLowerCase());
 const part = (s) => digest("invite-slot:"+s).slice(0,16);
 const isDigest = (x) => typeof x === "string" && DIGEST.test(x);
 const legacy = (s) => !Object.hasOwn(s,"invites") && (s.member === null || isDigest(s.member)) &&
@@ -29,6 +32,10 @@ function valid(s) {
         (r.member !== null && (!isDigest(r.member) || members.has(r.member))) ||
         (r.hash === null ? !(r.member && r.until === null) :
           !isDigest(r.hash) || hashes.has(r.hash) || !Number.isSafeInteger(r.until))) return false;
+    if (Object.hasOwn(r,"target") && (!isDigest(r.target) || !r.hash ||
+        !DELIVERY_STATES.includes(r.delivery) || !Number.isSafeInteger(r.sendStartedAt) ||
+        (r.member !== null && r.member !== r.target))) return false;
+    if (!Object.hasOwn(r,"target") && (Object.hasOwn(r,"delivery") || Object.hasOwn(r,"sendStartedAt"))) return false;
     ids.add(r.id);
     if (r.hash) hashes.add(r.hash);
     if (r.member) members.add(r.member);
@@ -44,32 +51,56 @@ function createPilot({store, now = Date.now, generate = () => randomBytes(16).to
   const active = (state, at) => rows(state).filter(r=>r.member || r.until > at);
   return {
     status:()=>store.inspect(state=>{
-      const entries = active(state,now()).map(r=>({id:r.id,state:r.member?"enrolled":"pending",until:r.member?null:r.until}));
+      const at = now();
+      const entries = active(state,at).map(r=>({id:r.id,state:r.member?"enrolled":"pending",
+        until:r.member?null:r.until, target:r.target,
+        delivery:r.delivery === "sending" && at >= r.sendStartedAt + SEND_WINDOW ? "uncertain" : r.delivery}));
       return {entries,limit:LIMIT,available:LIMIT-entries.length};
     }),
-    issue:()=>store.transact(state=>{
+    issue:(recipient)=>store.transact(state=>{
       const at = now(), entries = active(state,at);
+      if (recipient !== undefined && (typeof recipient !== "string" || !ID.test(recipient))) {
+        return {value:{state:"invalid"},changed:false};
+      }
+      const target = recipient === undefined ? null : recipientFingerprint(recipient);
+      if (target && entries.some(r=>r.target === target || r.member === target || r.member === digest(recipient))) {
+        return {value:{state:"already"},changed:false};
+      }
       if (entries.length >= LIMIT) return {value:{state:"full"},changed:false};
       const key = generate(), hash = digest(key), id = part(hash), until = at+TTL;
       if (!KEY.test(key) || rows(state).some(r=>r.id===id || r.hash===hash)) throw Error("Could not generate invite");
-      save(state,[...entries,{id,hash,until,member:null}]);
+      const row = {id,hash,until,member:null};
+      if (target) Object.assign(row,{target,delivery:"sending",sendStartedAt:at});
+      save(state,[...entries,row]);
       return {value:{state:"issued",key,id,until},changed:true};
+    }),
+    finishDelivery:(id,accepted)=>store.transact(state=>{
+      const entries = rows(state);
+      const row = entries.find(r=>r.id === id && r.delivery === "sending");
+      if (!row) return {value:false,changed:false};
+      row.delivery = accepted === true ? "accepted" : "uncertain";
+      save(state,entries);
+      return {value:true,changed:true};
     }),
     clear:(id)=>store.transact(state=>{
       if (typeof id !== "string" || !SLOT.test(id)) return {value:false,changed:false};
-      const existing = rows(state), entries = existing.filter(r=>r.id !== id);
+      const existing = rows(state);
+      if (existing.some(r=>r.id === id && r.delivery === "sending" && now() < r.sendStartedAt+SEND_WINDOW)) {
+        return {value:false,changed:false};
+      }
+      const entries = existing.filter(r=>r.id !== id);
       if (entries.length === existing.length) return {value:false,changed:false};
       save(state,entries);
       return {value:true,changed:true};
     }),
-    eligible:(id)=>store.inspect(state=>ID.test(id || "") && rows(state).some(r=>r.member === digest(id))),
+    eligible:(id)=>store.inspect(state=>ID.test(id || "") && rows(state).some(r=>r.member === digest(id) || r.member === recipientFingerprint(id))),
     claim:(id,key)=>store.transact(state=>{
       if (!ID.test(id || "") || !KEY.test(key || "")) return {value:false,changed:false};
-      const member = digest(id), hash = Buffer.from(digest(key),"hex"), at = now();
+      const member = recipientFingerprint(id), hash = Buffer.from(digest(key),"hex"), at = now();
       const entries = active(state,at);
       // An already enrolled account must not consume a second invite.
-      if (entries.some(r=>r.member === member)) return {value:true,changed:false};
-      const index = entries.findIndex(r=>!r.member && r.hash &&
+      if (entries.some(r=>r.member === member || r.member === digest(id))) return {value:true,changed:false};
+      const index = entries.findIndex(r=>!r.member && r.hash && (!r.target || r.target === member) &&
         timingSafeEqual(Buffer.from(r.hash,"hex"),hash));
       if (index < 0) return {value:false,changed:false};
       entries[index] = {...entries[index],member};
@@ -105,4 +136,4 @@ function commandHandler({pilot,reply}) {
     return true;
   };
 }
-module.exports = { empty, valid, createPilot, commandHandler };
+module.exports = { empty, valid, createPilot, commandHandler, recipientFingerprint };
