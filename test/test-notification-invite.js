@@ -5,7 +5,7 @@ const {once} = require("node:events");
 const {createHash} = require("node:crypto");
 const vm = require("node:vm");
 const express = require("express");
-const {empty,valid,createPilot,commandHandler} = require("../notifications/invitePilot");
+const {empty,valid,createPilot,commandHandler,parseDeadline,deadlineInput} = require("../notifications/invitePilot");
 const {createInviteUi} = require("../routes/notificationInvite");
 const {createNotificationStore} = require("../repositories/operatorNotificationRepository");
 const {keyOf} = require("../repositories/operatorContacts");
@@ -95,7 +95,7 @@ test("only signed direct LINE commands get handled; plain chat remains unchanged
   assert.equal(await pilot.eligible(a),true);
   await handle(event("/通知連携"),true);
   assert.match(replies.at(-1),/^【ChatGPT–LINE連携】/);
-  assert.match(replies.at(-1),/モニター登録済み[\s\S]*開始から72時間[\s\S]*合計20通[\s\S]*利用はまだ始まっていません/);
+  assert.match(replies.at(-1),/モニター登録済み[\s\S]*試用の利用期限：未設定[\s\S]*合計20通[\s\S]*まだ利用できません/);
   assert.ok(!replies.join("").includes(key));
 });
 test("production and staging invite records remain separate and survive service restart",async()=>{
@@ -139,10 +139,19 @@ test("invite page is private, origin-protected, and displays the key only upon i
   assert.equal(issue.status,200);
   assert.equal(issue.headers.get("cache-control"),"no-store");
   assert.match(await issue.text(),new RegExp("/通知招待 "+key));
+  const expiryUrl=url+"/trial-deadline";
+  const dateBody=new URLSearchParams({deadline:"2027-01-03T18:15"});
+  const postDate=(headers,body=dateBody)=>fetch(expiryUrl,{method:"POST",headers,body,redirect:"manual"});
+  assert.equal((await postDate({origin})).status,401);
+  assert.equal((await postDate({authorization,origin:"https://unrelated.example"})).status,403);
+  assert.match((await postDate({authorization,origin},new URLSearchParams({deadline:"2027-02-30T18:15"}))).headers.get("location"),/deadline_invalid/);
+  assert.match((await postDate({authorization,origin})).headers.get("location"),/deadline_saved#invite-trial-settings/);
   const view=await fetch(url,{headers:{authorization}});
   const html = await view.text();
   assert.ok(!html.includes(key));
   assert.match(html,/使用中 1 \/ 5 枠/);
+  assert.match(html,/name="deadline" value="2027-01-03T18:15"/);
+  assert.match(html,/2027年1月3日 18:15/);
   const [{id}] = (await pilot.status()).entries;
   assert.ok(html.includes(url.split(origin)[1]+"/clear/"+id));
   assert.equal((await fetch(url+"/clear/"+id,{method:"POST",headers:{authorization,origin:"https://unrelated.example"}})).status,403);
@@ -283,7 +292,7 @@ test("code-only reply registers the named recipient and answers with pilot terms
   assert.equal(await pilot.eligible(b),false);
   assert.equal(await handle(event(a,direct.key),true),true);
   assert.equal(await pilot.eligible(a),true);
-  assert.match(replies.at(-1),/^【ChatGPT–LINE連携】[\s\S]*モニター登録済み[\s\S]*開始から72時間[\s\S]*合計20通[\s\S]*利用はまだ始まっていません/);
+  assert.match(replies.at(-1),/^【ChatGPT–LINE連携】[\s\S]*モニター登録済み[\s\S]*試用の利用期限：未設定[\s\S]*合計20通[\s\S]*まだ利用できません/);
   assert.ok(!replies.join("").includes(direct.key));
   await handle(event(a,"/通知連携"),true);
   assert.match(replies.at(-1),/合計20通/);
@@ -292,4 +301,36 @@ test("code-only reply registers the named recipient and answers with pilot terms
   await handle(event(b,expires.key),true);
   assert.match(replies.at(-1),/有効期限/);
   assert.equal(await pilot.eligible(b),false);
+});
+
+
+test("fixed deadline is Japanese local time, shared in LINE, and expires at its exact minute",async()=>{
+  const deadline="2026-12-20T18:30";
+  const unix=Date.parse("2026-12-20T09:30:00Z");
+  assert.equal(parseDeadline(deadline),unix);
+  assert.equal(deadlineInput(unix),deadline);
+  for(const bad of ["2026-02-30T18:30","2026-12-20T24:00","2026-12-20T18:30Z","",{},null]) {
+    assert.equal(parseDeadline(bad),null);
+  }
+  let now=unix-60000;
+  const store=memory(), pilot=createPilot({store,now:()=>now,generate:()=>key});
+  const issued=await pilot.issue(a);
+  assert.equal(issued.until,now+72*60*60*1000);
+  assert.equal(await pilot.claim(a,issued.key),true);
+  assert.equal(await pilot.changeDeadline("2026-12-20T18:29"),false);
+  assert.equal(await pilot.changeDeadline(deadline),true);
+  assert.equal(valid(store.state),true);
+  const restarted=createPilot({store,now:()=>now});
+  assert.deepEqual(await restarted.trialStatus(),{deadline:unix,expired:false,limit:20});
+  const replies=[];
+  const handle=commandHandler({pilot:restarted,reply:async(token,m)=>replies.push(m[0].text)});
+  const query={type:"message",message:{type:"text",text:"/通知連携"},source:{type:"user",userId:a},replyToken:"fake"};
+  await handle(query,true);
+  assert.match(replies.at(-1),/試用の利用期限：2026年12月20日 18:30（日本時間）/);
+  assert.match(replies.at(-1),/合計20通/);
+  assert.doesNotMatch(replies.at(-1),/開始から72時間/);
+  now=unix;
+  assert.equal((await restarted.trialStatus()).expired,true);
+  await handle(query,true);
+  assert.match(replies.at(-1),/利用期限は終了しました。/);
 });
