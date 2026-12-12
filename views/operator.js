@@ -19,7 +19,7 @@ input:not([type=checkbox]):not([type=hidden]),select,textarea{display:block;widt
 summary{cursor:pointer;font-weight:700;padding:6px 0}article,li,pre{overflow-wrap:anywhere}pre,.message{white-space:pre-wrap;font:inherit}footer{margin:18px 0;padding:12px 0;border-top:1px solid var(--line);color:var(--muted);font-size:12px}.stack>*{margin:0 0 10px}.contacts-list{padding-left:20px}.contacts-list li{margin:7px 0}:focus-visible{outline:3px solid #a87529;outline-offset:2px}
 `;
 function frame(title, content, active = "support") {
-  const menu = [["home", "/operator", "ダッシュボードトップ"], ["handoffs", "/operator/handoffs", "業務自動化相談の対応一覧"], ["history", "/operator/conversations", "ユーザー別会話履歴"], ["message", "/operator/messages", "メッセージ"], ["settings", "/operator/settings", "設定"], ["notifications", "/operator/notifications", "自分宛て通知"]];
+  const menu = [["home", "/operator", "ダッシュボードトップ"], ["handoffs", "/operator/handoffs", "業務自動化相談の対応一覧"], ["history", "/operator/conversations", "ユーザー別会話履歴"], ["message", "/operator/messages", "メッセージ"], ["settings", "/operator/settings", "設定"], ["notifications", "/operator/notifications", "自分宛て通知"], ["invites", "/operator/notifications/invites", "通知連携の招待"]];
   const nav = [["support", "/operator", "相談対応"], ["message", "/operator/messages", "メッセージ"], ["settings", "/operator/settings", "設定"]];
   return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}｜栄一 LINE公式</title><style>${style}</style></head><body>

@@ -15,7 +15,7 @@ function createInviteUi(service=pilot) {
   const router=express.Router();
   router.use(origin);
   const wrap=(res,status,body)=>res.status(status).send(frame("通知連携の招待",
-    '<h2>通知連携の招待</h2>'+body+'<p><a href="/operator/notifications">通知設定へ戻る</a></p>',"notifications"));
+    '<h2>通知連携の招待</h2>'+body+'<p><a href="/operator/notifications">通知設定へ戻る</a></p>',"invites"));
   const fail=(res)=>wrap(res,503,'<p role="alert">招待の状態を確認できませんでした。時間をおいて、一覧を確認してください。</p>');
   router.get("/",async(req,res)=>{
     try {
