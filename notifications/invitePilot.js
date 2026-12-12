@@ -173,7 +173,9 @@ function commandHandler({pilot,reply}) {
         const expiry = trial.deadline
           ? (trial.expired ? "試用の利用期限は終了しました。\n設定されていた利用期限：" : "試用の利用期限：")+formatDeadline(trial.deadline)
           : "試用の利用期限：未設定";
-        registered = "モニター登録済みです。\n"+expiry+"\n通知は試用期間中に合計"+trial.limit+"通までの予定です。\n現在は登録のみで、ChatGPTとの連携・通知はまだ利用できません。";
+        registered = "モニター登録済みです。\n"+expiry+"\n通知は試用期間中に合計"+trial.limit+"通までです。\n"+(trial.deadline && !trial.expired
+          ? "対応するChatGPTで連携を開き、このトークに「/通知接続」と送ってください。"
+          : "現在は利用できません。試用の利用期限は管理者にご確認ください。");
       }
       const body = {
         registered,
