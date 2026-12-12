@@ -49,6 +49,27 @@ const save = (s,invites) => {
 };
 function createPilot({store, now = Date.now, generate = () => randomBytes(16).toString("hex")}) {
   const active = (state, at) => rows(state).filter(r=>r.member || r.until > at);
+  function redeem(state,id,key,bare) {
+    const ok = value => ({value,changed:false});
+    if (typeof id !== "string" || !ID.test(id) || typeof key !== "string" || !KEY.test(key)) return ok("invalid");
+    const member = recipientFingerprint(id), previous = digest(id), hash = Buffer.from(digest(key),"hex");
+    const at = now(), all = rows(state), entries = active(state,at);
+    const matches = r=>r.hash && timingSafeEqual(Buffer.from(r.hash,"hex"),hash);
+    if (bare) {
+      const row = all.find(matches);
+      if (!row) return ok("unknown");
+      // Only invitations delivered to a named LINE recipient support code-only replies.
+      if (!row.target) return ok("prefix_required");
+      if (row.target !== member || (!row.member && row.until <= at)) return ok("invalid");
+    }
+    // An already enrolled account must not consume a second invite.
+    if (entries.some(r=>r.member === member || r.member === previous)) return ok("registered");
+    const index = entries.findIndex(r=>!r.member && (!r.target || r.target === member) && matches(r));
+    if (index < 0) return ok("invalid");
+    entries[index] = {...entries[index],member};
+    save(state,entries);
+    return {value:"registered",changed:true};
+  }
   return {
     status:()=>store.inspect(state=>{
       const at = now();
@@ -94,19 +115,8 @@ function createPilot({store, now = Date.now, generate = () => randomBytes(16).to
       return {value:true,changed:true};
     }),
     eligible:(id)=>store.inspect(state=>ID.test(id || "") && rows(state).some(r=>r.member === digest(id) || r.member === recipientFingerprint(id))),
-    claim:(id,key)=>store.transact(state=>{
-      if (!ID.test(id || "") || !KEY.test(key || "")) return {value:false,changed:false};
-      const member = recipientFingerprint(id), hash = Buffer.from(digest(key),"hex"), at = now();
-      const entries = active(state,at);
-      // An already enrolled account must not consume a second invite.
-      if (entries.some(r=>r.member === member || r.member === digest(id))) return {value:true,changed:false};
-      const index = entries.findIndex(r=>!r.member && r.hash && (!r.target || r.target === member) &&
-        timingSafeEqual(Buffer.from(r.hash,"hex"),hash));
-      if (index < 0) return {value:false,changed:false};
-      entries[index] = {...entries[index],member};
-      save(state,entries);
-      return {value:true,changed:true};
-    }),
+    claim:async (id,key)=>(await store.transact(state=>redeem(state,id,key,false)))==="registered",
+    claimBare:(id,key)=>store.transact(state=>redeem(state,id,key,true)),
   };
 }
 function commandHandler({pilot,reply}) {
@@ -115,23 +125,30 @@ function commandHandler({pilot,reply}) {
     const text = String(event.message.text ?? "").trim();
     const claimCommand = /^[／/]通知招待(?:\s|$)/u.test(text);
     const linkCommand = /^[／/]通知連携$/u.test(text);
-    if (!linkCommand && !claimCommand) return false;
-    // Do not pass invitation credentials to the conversation pipeline.
+    const bareCode = KEY.test(text);
+    if (!linkCommand && !claimCommand && !bareCode) return false;
+    // Do not pass invitation credentials from unverified or non-direct events to conversation processing.
     if (verified !== true || event.source?.type !== "user" || event.mode === "standby" ||
         !ID.test(event.source?.userId || "") || !event.replyToken) return true;
     try {
       const id = event.source.userId;
       const key = claimCommand && text.match(/^[／/]通知招待[ \t　]+([0-9a-f]{32})$/u)?.[1];
-      const enrolled = key ? await pilot.claim(id,key) : await pilot.eligible(id);
-      const message = enrolled
-        ? "モニター登録済みです。ChatGPTとの連携はまだ利用できません。準備ができるまでお待ちください。"
-        : claimCommand
-          ? "この招待は利用できません。ご案内元にご確認ください。"
-          : "通知連携は招待制です。招待を受けた方は、案内された招待コマンドを送ってください。";
+      const status = bareCode ? await pilot.claimBare(id,text) :
+        key ? (await pilot.claim(id,key) ? "registered" : "invalid") :
+        await pilot.eligible(id) ? "registered" : claimCommand ? "invalid" : "invitation_only";
+      if (status === "unknown") return false;
+      const heading = "【ChatGPT–LINE連携】";
+      const body = {
+        registered:"モニター登録済みです。\n試用期間は利用開始から72時間、通知は期間中に合計20通までの予定です。\n現在は登録のみで、利用はまだ始まっていません。開始時にあらためてご案内します。",
+        invalid:"この招待は利用できません。招待の有効期限と、招待が届いたLINEアカウントをご確認ください。",
+        prefix_required:"手動発行の招待は、案内された「/通知招待」から始まる1行をそのまま送ってください。",
+        invitation_only:"モニターは招待制です。招待を受けた方は、案内された招待コードをこのトークに送り返してください。",
+      }[status];
+      const message = heading+"\n"+body;
       await reply(event.replyToken,[{type:"text",text:message}]);
     } catch {
       // Never let an upstream error expose an invitation key in a webhook log.
-      await reply(event.replyToken,[{type:"text",text:"いまは通知連携の状態を確認できません。時間をおいてお試しください。"}]).catch(()=>{});
+      await reply(event.replyToken,[{type:"text",text:"【ChatGPT–LINE連携】\nいまは登録状況を確認できません。時間をおいてお試しください。"}]).catch(()=>{});
     }
     return true;
   };
