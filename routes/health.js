@@ -23,7 +23,7 @@ router.get("/healthz", (req, res) => {
     operatorDashboard: "user-history-v1",
     operatorNotification: "daily-policy-v2",
     notificationInvitation: "invite-fixed-trial-deadline-v6",
-    monitorLineDelivery: "mcp-authorization-v1",
+    monitorLineDelivery: "mcp-authorization-mobile-v2",
   });
 });
 

@@ -7,6 +7,7 @@ const META="/.well-known/oauth-protected-resource"+MCP;
 const CLIENT="https://chatgpt.com/oauth/client.json";
 const CALLBACK="https://chatgpt.com/connector_platform_oauth_redirect";
 const SCOPE="line:notify";
+const BROWSER_COOKIE="__Secure-line-notify-flow";
 const VERSIONS=["2025-11-25","2025-06-18","2025-03-26"];
 const oauthValue=/^[A-Za-z0-9_-]{43}$/;
 const pkceVerifier=/^[A-Za-z0-9._~-]{43,128}$/;
@@ -48,11 +49,21 @@ function createMonitorMcp(service,{
     response_types_supported:["code"],grant_types_supported:["authorization_code"],
     code_challenge_methods_supported:["S256"],scopes_supported:[SCOPE],
   }));
+  const openBrowserCookie = req => (req.get("cookie") || "").split(";").map(v=>v.trim())
+    .find(v=>v.startsWith(BROWSER_COOKIE+"="))?.slice(BROWSER_COOKIE.length+1);
+  const pageHeaders = res => res.set({
+    // The form stays same-origin; Chrome can otherwise send a null Origin for POST.
+    "Content-Security-Policy":`default-src 'none'; form-action 'self' ${CALLBACK}; frame-ancestors 'none'; base-uri 'none'`,
+    "Referrer-Policy":"same-origin",
+    "X-Content-Type-Options":"nosniff",
+  });
+  function formProblem(res,detail,http) {
+    return pageHeaders(res).status(http).send(`<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>接続をやり直す</title></head>
+    <body><main><h1>接続をやり直してください</h1><p>${esc(detail)}</p>
+    <p>このページを再読み込みせず、ChatGPTの「ChatGPT–LINE連携」から接続を開き直してください。プラグインの作り直しは不要です。</p></main></body></html>`);
+  }
   function form(res,id,warning="",http=200) {
-    return res.status(http).set({
-      "Content-Security-Policy":"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-      "Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff",
-    }).send(`<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ChatGPT–LINE連携</title></head>
+    return pageHeaders(res).status(http).send(`<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ChatGPT–LINE連携</title></head>
     <body><main><h1>自分のLINEをChatGPTに接続</h1><p>すでにモニター登録したLINEから、公式アカウントに「/通知接続」と送ってください。</p>
     <p>ここで承認すると、ChatGPTからあなた自身のLINEに通知を送ることを許可します。通知の上限は試用期間中に合計20通です。</p>
     ${warning?`<p role="alert">${esc(warning)}</p>`:""}
@@ -65,7 +76,7 @@ function createMonitorMcp(service,{
     dest.searchParams.set("iss",issuer);
     for(const [k,v] of Object.entries(fields)) dest.searchParams.set(k,v);
     if(flow.state) dest.searchParams.set("state",flow.state);
-    return res.redirect(303,dest.href);
+    return res.set("Referrer-Policy","no-referrer").redirect(303,dest.href);
   }
   router.get(AUTH+"/authorize",noStore,(req,res)=>{
     const q=req.query;
@@ -74,14 +85,23 @@ function createMonitorMcp(service,{
        q.code_challenge_method!=="S256" || !test(oauthValue,q.code_challenge) ||
        typeof q.state!=="string" || !q.state || q.state.length>1024)
       return callback(res,{state:typeof q.state==="string"?q.state.slice(0,1024):""},{error:"invalid_request"});
-    const id=random();
-    return save(pending,id,{challenge:q.code_challenge,state:q.state,exp:now()+10*60000,tries:0})
-      ? form(res,id) : error(res,"temporarily_unavailable",503);
+    const id=random(), existing=openBrowserCookie(req);
+    const browser=test(oauthValue,existing)?existing:random();
+    if(!save(pending,id,{challenge:q.code_challenge,state:q.state,exp:now()+10*60000,tries:0,browser:digest(browser)}))
+      return error(res,"temporarily_unavailable",503);
+    res.cookie(BROWSER_COOKIE,browser,{httpOnly:true,secure:true,sameSite:"lax",path:AUTH,maxAge:11*60000});
+    return form(res,id);
   });
   router.post(AUTH+"/authorize",noStore,async(req,res)=>{
-    if(req.get("origin")!==issuer) return error(res);
     const id=req.body?.flow, flow=take(pending,id);
-    if(!flow || flow.busy) return error(res);
+    const origin=req.get("origin"), site=req.get("sec-fetch-site"), browser=openBrowserCookie(req);
+    const sameBrowser=flow && test(oauthValue,browser) && timingSafeEqual(Buffer.from(flow.browser),Buffer.from(digest(browser)));
+    // An opaque/missing Origin is accepted only for a browser-verified same-origin form and its own flow cookie.
+    const samePage=origin===issuer || ((!origin || origin==="null") && site==="same-origin" && sameBrowser);
+    if(!samePage || (site && site!=="same-origin"))
+      return formProblem(res,"接続画面と同じブラウザからの送信であることを確認できませんでした。",403);
+    if(!flow) return formProblem(res,"接続画面の有効時間が切れたか、すでに処理された可能性があります。",400);
+    if(flow.busy) return formProblem(res,"直前の接続操作を処理中です。ChatGPTで接続状態をご確認ください。",409);
     flow.busy=true;
     try {
       const subject=await service.usePair(req.body?.pair);
