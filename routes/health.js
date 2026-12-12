@@ -22,7 +22,7 @@ router.get("/healthz", (req, res) => {
     appEnv,
     operatorDashboard: "user-history-v1",
     operatorNotification: "daily-policy-v2",
-    notificationInvitation: "invite-only-v1",
+    notificationInvitation: "invite-only-v2",
   });
 });
 
