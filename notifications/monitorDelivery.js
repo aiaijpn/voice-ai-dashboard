@@ -1,20 +1,21 @@
 "use strict";
 const {createHash,createCipheriv,createDecipheriv,randomBytes,randomUUID} = require("node:crypto");
-const {recipientFingerprint} = require("./invitePilot");
+const {recipientFingerprint,effectiveTrialLimit} = require("./invitePilot");
 const ID = /^U[0-9a-f]{32}$/i, TOKEN = /^[A-Za-z0-9_-]{43}$/, PAIR = /^[0-9a-f]{32}$/;
 const hash = (text) => createHash("sha256").update(text).digest("hex");
 const token = () => randomBytes(32).toString("base64url");
 const pair = () => randomBytes(16).toString("hex");
-const scope = "line:notify", CAP = 20;
+const scope = "line:notify";
 const attemptsFor = (state,row) => {
   const history=state.monitorAttempts?.[row.member];
   if (history===undefined) return [];
-  if (!Array.isArray(history) || history.length>CAP) throw Error("Invalid monitor send history");
+  if (!Array.isArray(history)) throw Error("Invalid monitor send history");
   return history;
 };
 const details = (state,row) => ({
   deadline:state.trialDeadline || null,
-  remaining:CAP-attemptsFor(state,row).length,
+  limit:effectiveTrialLimit(state),
+  remaining:Math.max(0,effectiveTrialLimit(state)-attemptsFor(state,row).length),
 });
 function createMonitorDelivery({store,deliver,secret=()=>process.env.LINE_CHANNEL_SECRET?.trim(),now=Date.now}) {
   function cipherKey() {
@@ -55,6 +56,7 @@ function createMonitorDelivery({store,deliver,secret=()=>process.env.LINE_CHANNE
   }
   const result=(value,changed=false)=>({value,changed});
   return {
+    trialLimit:()=>store.inspect(state=>effectiveTrialLimit(state)),
     issuePair:(userId)=>store.transact(state=>{
       if (!ID.test(userId||"")) return result({state:"not_registered"});
       const entries=records(state), row=findMember(state,userId), at=now();
@@ -103,7 +105,7 @@ function createMonitorDelivery({store,deliver,secret=()=>process.env.LINE_CHANNE
         const content=hash(body), request=hash(row.monitorDelivery.grant.hash+":"+callId+":"+content);
         const previous=history.find(a=>a.at>at-45000 && (a.request===request || a.content===content));
         if (previous) return result({state:previous.state,...info,duplicate:true});
-        if (history.length>=CAP) return result({state:"limit",...info});
+        if (history.length>=info.limit) return result({state:"limit",...info});
         const retryKey=randomUUID();
         const recipient=unseal(row.monitorDelivery.recipient);
         if (![recipientFingerprint(recipient),hash(recipient)].includes(row.member)) throw Error("Recipient binding mismatch");
@@ -120,7 +122,7 @@ function createMonitorDelivery({store,deliver,secret=()=>process.env.LINE_CHANNE
         item.state="accepted";
         return result(true,true);
       }).catch(()=>{});
-      return {state:accepted?"accepted":"unconfirmed",deadline:reserved.deadline,remaining:reserved.remaining};
+      return {state:accepted?"accepted":"unconfirmed",deadline:reserved.deadline,remaining:reserved.remaining,limit:reserved.limit};
     },
   };
 }

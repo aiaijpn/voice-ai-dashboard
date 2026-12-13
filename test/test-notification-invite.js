@@ -152,6 +152,15 @@ test("invite page is private, origin-protected, and displays the key only upon i
   assert.match(html,/使用中 1 \/ 5 枠/);
   assert.match(html,/name="deadline" value="2027-01-03T18:15"/);
   assert.match(html,/2027年1月3日 18:15/);
+  assert.match(html,/name="limit"[^>]+value="20"/);
+  const postLimit=(value,headers)=>fetch(url+"/trial-limit",{method:"POST",headers,body:new URLSearchParams({limit:value}),redirect:"manual"});
+  assert.equal((await postLimit("50",{origin})).status,401);
+  assert.equal((await postLimit("50",{authorization,origin:"https://unrelated.example"})).status,403);
+  for(const bad of ["0","-2","1.5","9007199254740992"])
+    assert.match((await postLimit(bad,{authorization,origin})).headers.get("location"),/limit_invalid/);
+  assert.match((await postLimit("50",{authorization,origin})).headers.get("location"),/limit_saved#invite-trial-settings/);
+  assert.match(await (await fetch(url,{headers:{authorization}})).text(),/name="limit"[^>]+value="50"/);
+  assert.deepEqual(await pilot.trialStatus(),{deadline:Date.parse("2027-01-03T18:15:00+09:00"),expired:false,limit:50});
   const [{id}] = (await pilot.status()).entries;
   assert.ok(html.includes(url.split(origin)[1]+"/clear/"+id));
   assert.equal((await fetch(url+"/clear/"+id,{method:"POST",headers:{authorization,origin:"https://unrelated.example"}})).status,403);

@@ -24,6 +24,7 @@ router.get("/healthz", (req, res) => {
     operatorNotification: "daily-policy-v2",
     operatorSelfDailyLimit: "unlimited-by-default-v1",
     notificationInvitation: "invite-fixed-trial-deadline-v6",
+    monitorTrialLimit: "operator-configurable-v1",
     monitorLineDelivery: "mcp-authorization-mobile-v2",
   });
 });

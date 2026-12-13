@@ -7,6 +7,8 @@ const SLOT = /^[0-9a-f]{16}$/;
 const LIMIT = 5;
 const INVITE_TTL = 72 * 60 * 60 * 1000;
 const TRIAL_LIMIT = 20;
+const validTrialLimit = value => Number.isSafeInteger(value) && value >= 1;
+const effectiveTrialLimit = state => validTrialLimit(state.trialNotificationLimit) ? state.trialNotificationLimit : TRIAL_LIMIT;
 const JST_OFFSET = 9 * 60 * 60 * 1000;
 const dateTimePrefix = /^[2-9][0-9]{3}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$/;
 const deadlineValue = (value) => Number.isSafeInteger(value) && value > 0 && value <= Date.UTC(9999,11,31,14,59);
@@ -40,6 +42,7 @@ const rows = (s) => {
 };
 function valid(s) {
   if (!s || typeof s !== "object" || (Object.hasOwn(s,"trialDeadline") && !deadlineValue(s.trialDeadline))) return false;
+  if (Object.hasOwn(s,"trialNotificationLimit") && !validTrialLimit(s.trialNotificationLimit)) return false;
   if (!Object.hasOwn(s,"invites")) return Boolean(legacy(s));
   if (!Array.isArray(s.invites) || s.invites.length > LIMIT) return false;
   const ids = new Set(), hashes = new Set(), members = new Set();
@@ -89,7 +92,7 @@ function createPilot({store, now = Date.now, generate = () => randomBytes(16).to
   const trialAt = (state,at)=>({
     deadline:state.trialDeadline || null,
     expired:Boolean(state.trialDeadline && state.trialDeadline <= at),
-    limit:TRIAL_LIMIT,
+    limit:effectiveTrialLimit(state),
   });
   return {
     trialStatus:()=>store.inspect(state=>trialAt(state,now())),
@@ -98,6 +101,13 @@ function createPilot({store, now = Date.now, generate = () => randomBytes(16).to
       if (deadline === null || deadline <= now()) return {value:false,changed:false};
       const changed = state.trialDeadline !== deadline;
       state.trialDeadline = deadline;
+      return {value:true,changed};
+    }),
+    changeNotificationLimit:(input)=>store.transact(state=>{
+      const value = typeof input === 'string' && /^\d+$/.test(input) ? Number(input) : NaN;
+      if (!validTrialLimit(value)) return {value:false,changed:false};
+      const changed = state.trialNotificationLimit !== value;
+      state.trialNotificationLimit = value;
       return {value:true,changed};
     }),
     status:()=>store.inspect(state=>{
@@ -192,4 +202,4 @@ function commandHandler({pilot,reply}) {
     return true;
   };
 }
-module.exports = { empty, valid, createPilot, commandHandler, recipientFingerprint, deadlineInput, formatDeadline, parseDeadline };
+module.exports = {effectiveTrialLimit,  empty, valid, createPilot, commandHandler, recipientFingerprint, deadlineInput, formatDeadline, parseDeadline };

@@ -80,6 +80,7 @@ test("only signed direct LINE chat can ask for a connection code",async()=>{
 test("ChatGPT OAuth with PKCE and streamable HTTP can send only to its own LINE",async(t)=>{
   const {pilot,service,delivered}=fixture();
   await enroll(pilot,A);await enroll(pilot,B);await pilot.changeDeadline("2027-01-03T18:30");
+  assert.equal(await pilot.changeNotificationLimit("1"),true);
   const pair=(await service.issuePair(A)).code;
   const app=express();
   app.use(express.urlencoded({extended:false}));app.use(express.json());
@@ -102,6 +103,7 @@ test("ChatGPT OAuth with PKCE and streamable HTTP can send only to its own LINE"
   for(const flag of ["HttpOnly","Secure","SameSite=Lax"]) assert.ok(setCookie.includes(flag));
   const cookie=setCookie.split(";")[0];
   const page=await consent.text(), flow=page.match(/name="flow" value="([^"]+)"/)[1];
+  assert.match(page,/合計1通/);
   const foreign=await post(AUTH+"/authorize",{flow,pair},{origin:"https://elsewhere.invalid",cookie,"sec-fetch-site":"same-origin"});
   assert.equal(foreign.status,403);
   assert.match(await foreign.text(),/同じブラウザ/);
@@ -133,4 +135,29 @@ test("ChatGPT OAuth with PKCE and streamable HTTP can send only to its own LINE"
   assert.equal(success.result.isError,false);
   assert.deepEqual(delivered.map(x=>x.id),[A]);
   assert.equal(recipientFingerprint(delivered[0].id),recipientFingerprint(A));
+  const blocked=await call("tools/call",{name:"send_line_notification",arguments:{message:"別の通知"}},2);
+  assert.equal(blocked.result.isError,true);
+  assert.match(blocked.result.content[0].text,/上限1通/);
+  assert.equal(delivered.length,1);
+});
+
+test("changing the shared trial limit keeps existing usage, including lowering below usage",async()=>{
+  const {pilot,service,delivered,advance}=fixture();
+  await enroll(pilot,A);await enroll(pilot,B);
+  await pilot.changeDeadline("2027-01-03T18:30");
+  const x=await getAccess(service,A), y=await getAccess(service,B);
+  assert.equal(await service.trialLimit(),20);
+  for(let i=0;i<20;i++)assert.equal((await service.send(x,audience,"test #"+i,"before"+i)).state,"accepted");
+  assert.equal((await service.send(x,audience,"blocked","blocked")).state,"limit");
+  assert.equal(await pilot.changeNotificationLimit("22"),true);
+  assert.equal((await service.status(x,audience)).remaining,2);
+  assert.equal((await service.status(y,audience)).remaining,22);
+  assert.equal((await service.send(x,audience,"accepted 21","after21")).state,"accepted");
+  assert.equal(await pilot.changeNotificationLimit("18"),true);
+  assert.equal((await service.status(x,audience)).remaining,0);
+  assert.equal((await service.send(x,audience,"blocked after lowering","after22")).state,"limit");
+  assert.equal(delivered.length,21);
+  assert.equal((await pilot.trialStatus()).limit,18);
+  advance(86400000);
+  assert.equal((await service.send(y,audience,"past deadline","expired")).state,"unauthorized");
 });
