@@ -9,7 +9,7 @@ const hashPattern = /^[0-9a-f]{64}$/;
 const requestPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const validPolicy = (cfg) => !!cfg && typeof cfg.cutoff === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(cfg.cutoff) &&
-  Number.isSafeInteger(cfg.dailyLimit) && cfg.dailyLimit >= 1;
+  Number.isSafeInteger(cfg.dailyLimit) && cfg.dailyLimit >= 0;
 function localCutoff(at, cutoff, offset = 0) {
   const date = new Date(at + jst);
   const [hh,mm] = cutoff.split(":").map(Number);
@@ -26,7 +26,7 @@ function retryKey(proof, id) {
 }
 
 // Product core. Storage and delivery are adapters. The storage adapter serializes writes.
-function createDailyNotifier({ store, recipient, deliver, messages, now = Date.now }) {
+function createDailyNotifier({ store, recipient, deliver, messages, now = Date.now, defaultToUnlimited = false }) {
   function expire(state, at) {
     for (const [k,v] of Object.entries(state.grants)) if (v.expires <= at-retained) delete state.grants[k];
     for (const [k,v] of Object.entries(state.attempts)) if (v.at <= at-retained) delete state.attempts[k];
@@ -34,13 +34,16 @@ function createDailyNotifier({ store, recipient, deliver, messages, now = Date.n
   function details(state, at) {
     const start = periodStart(at,state.policy.cutoff);
     const used = Object.values(state.attempts).filter((attempt)=>attempt.at >= start && attempt.at < start + day).length;
-    return { ...state.policy, used, resetAt:start + day };
+    // Only the dedicated operator instance opts in to waiving the legacy limit.
+    // A setting saved explicitly with this version still takes precedence.
+    const dailyLimit = defaultToUnlimited && state.policy.explicitDailyLimit !== true ? 0 : state.policy.dailyLimit;
+    return { cutoff:state.policy.cutoff, dailyLimit, used, resetAt:start + day };
   }
   const policy = () => store.inspect((state) => details(state,now()));
   const changePolicy = (updated) => {
     if (!validPolicy(updated)) throw Error("Invalid notification policy");
     return store.transact((state) => {
-      state.policy = { cutoff:updated.cutoff, dailyLimit:updated.dailyLimit };
+      state.policy = { cutoff:updated.cutoff, dailyLimit:updated.dailyLimit, explicitDailyLimit:true };
       return { changed:true };
     });
   };
@@ -72,8 +75,8 @@ function createDailyNotifier({ store, recipient, deliver, messages, now = Date.n
     if (attempt) return {state:attempt.state};
     if (grant.expires <= at) return {state:"expired"};
     const current = details(state,at);
-    if (current.used >= current.dailyLimit) return {state:"daily_limit", resetAt:current.resetAt};
-    return {state:"ready", expiresAt:grant.expires, remaining:current.dailyLimit-current.used, key, at};
+    if (current.dailyLimit > 0 && current.used >= current.dailyLimit) return {state:"daily_limit", resetAt:current.resetAt};
+    return {state:"ready", expiresAt:grant.expires, remaining:current.dailyLimit === 0 ? null : current.dailyLimit-current.used, key, at};
   }
   function validateId(id) {
     if (id === undefined) return undefined;

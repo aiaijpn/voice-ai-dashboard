@@ -22,6 +22,7 @@ router.get("/healthz", (req, res) => {
     appEnv,
     operatorDashboard: "user-history-v1",
     operatorNotification: "daily-policy-v2",
+    operatorSelfDailyLimit: "unlimited-by-default-v1",
     notificationInvitation: "invite-fixed-trial-deadline-v6",
     monitorLineDelivery: "mcp-authorization-mobile-v2",
   });

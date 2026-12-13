@@ -12,6 +12,7 @@ function operator(env = process.env) {
 }
 const notifier = createDailyNotifier({
   store,
+  defaultToUnlimited:true,
   recipient:operator, messages:{ [purpose]:message },
   deliver: async ({ recipient, text, retryKey }) =>
     Boolean((await sendPush(recipient, [{ type:"text", text }], { retryKey })).success),

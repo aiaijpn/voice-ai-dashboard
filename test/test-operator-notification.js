@@ -117,7 +117,7 @@ test("ダッシュボードで設定保存、既存許可と新規許可、失�
     const before=await service.status(token,purpose);
     assert.equal((await setting("04:30","2","https://unrelated.example")).status,403);
     assert.equal((await setting("25:00","2")).status,400);
-    assert.equal((await setting("04:30","0")).status,400);
+    assert.equal((await setting("04:30","-1")).status,400);
     assert.equal((await setting("04:30","2")).status,303);
     await consumeCommand(event(at,other),true,service.authorize);
     assert.equal((await service.status(token,purpose)).expiresAt,before.expiresAt);
@@ -132,5 +132,33 @@ test("ダッシュボードで設定保存、既存許可と新規許可、失�
     assert.equal(attempts,2);
     const reloaded=createDailyNotifier({store:factory(),recipient:()=>owner,messages:{[purpose]:msg},now:()=>at,deliver:()=>true});
     assert.deepEqual(await reloaded.policy(),{cutoff:"04:30",dailyLimit:2,used:2,resetAt:time("13T04:30")});
+    assert.equal((await setting("04:30","0")).status,303);
+    assert.match(await (await fetch(base+"/operator/notifications")).text(),/独自の日次上限なし/);
+    assert.equal((await service.status(token,purpose)).remaining,null);
   } finally { await new Promise(resolve=>server.close(resolve)); }
+});
+
+test("本人宛の従来の日次枠は解除され、許可期限と再送の重複防止は維持される",async()=>{
+  let at=time("12T08:00");
+  const {factory}=memorySheets();
+  const store=factory();
+  const pushed=[];
+  const service=createDailyNotifier({store,recipient:()=>owner,messages:{[purpose]:msg},now:()=>at,defaultToUnlimited:true,
+    deliver:async d=>{pushed.push(d);return true;}});
+  assert.equal((await service.policy()).dailyLimit,0);
+  assert.equal((await service.send(token,purpose,randomUUID())).state,"awaiting_approval");
+  assert.equal(await service.authorize({proof:digest(token),actor:stranger,issuedAt:at,purpose}),false);
+  assert.equal(await service.authorize({proof:digest(token),actor:owner,issuedAt:at,purpose}),true);
+  assert.equal((await service.status(token,purpose)).remaining,null);
+  const key=randomUUID();
+  await Promise.all([service.send(token,purpose,key),service.send(token,purpose,key)]);
+  for(let i=0;i<22;i++)assert.equal((await service.send(token,purpose,randomUUID())).state,"accepted");
+  assert.equal(pushed.length,23);
+  assert.ok(pushed.every(p=>p.recipient===owner));
+  await service.changePolicy({cutoff:"02:00",dailyLimit:1});
+  assert.equal((await service.status(token,purpose)).state,"daily_limit");
+  await service.changePolicy({cutoff:"02:00",dailyLimit:0});
+  assert.equal((await service.status(token,purpose)).remaining,null);
+  at=time("13T02:00");
+  assert.equal((await service.send(token,purpose,randomUUID())).state,"expired");
 });
