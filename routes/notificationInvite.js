@@ -25,6 +25,8 @@ const inviteMessage = (key) => `${intro}\n\n${instructions}\n\n/通知招待 ${k
 const messages = new Map([
   ["deadline_saved","試用の利用期限を保存しました。LINEの登録案内にも反映されます。"],
   ["deadline_invalid","日本時間で、現在より後の年月日と時刻を指定してください。"],
+  ["limit_saved","試用期間の通知上限を保存しました。これまでの使用数はそのままです。"],
+  ["limit_invalid","通知上限は1以上の整数で入力してください。"],
   ["accepted","LINEが招待を受け付けました。登録状況は下の一覧で確認できます。"],
   ["uncertain","LINE受付を確認できません。二重送信を避けるため自動で再送しません。一覧と相手側の受信を確認してください。"],
   ["already","この相手には有効な招待かモニター登録があります。新たには送信していません。"],
@@ -108,7 +110,7 @@ function createInviteUi(service=pilot,{
       }).join("");
       return wrap(res,200,`${inviteStyle}
         <p class="sub">招待専用の画面です。通常のメッセージ送信とは別です。</p>
-        <div id="invite-result">${messages.has(req.query.result) && !["deadline_saved","deadline_invalid"].includes(req.query.result)?'<p role="status" class="status">'+esc(messages.get(req.query.result))+'</p>':""}</div>
+        <div id="invite-result">${messages.has(req.query.result) && !["deadline_saved","deadline_invalid","limit_saved","limit_invalid"].includes(req.query.result)?'<p role="status" class="status">'+esc(messages.get(req.query.result))+'</p>':""}</div>
         <p class="status">使用中 ${esc(entries.length)} / ${esc(limit)} 枠（空き ${esc(available)} 枠）</p>
         <p class="sub">試用の利用期限：${trial.deadline?esc(formatDeadline(trial.deadline)):"未設定"}${trial.expired?"（終了）":""}　<a href="#invite-trial-settings">設定を開く</a></p>
         <form id="invite-send" method="post" action="${base}/send">
@@ -123,13 +125,17 @@ function createInviteUi(service=pilot,{
         ${choices && available>0?'<button id="invite-submit" class="primary">この1人に招待を発行して送る</button>':""}
         <p class="sub">${available?"参加登録の招待を送ります。接続の許可はモニター本人が行います。":"空き枠がありません。"}</p></section></form>
         <h3>3. 招待と登録の状況を見る</h3>${cards || '<p>有効な招待・登録はまだありません。</p>'}
-        <section class="card" id="invite-trial-settings"><h3>試用の利用期限</h3>
-        ${["deadline_saved","deadline_invalid"].includes(req.query.result)?'<p role="status" class="status">'+esc(messages.get(req.query.result))+'</p>':""}
+        <section class="card" id="invite-trial-settings"><h3>試用の利用期限・通知上限</h3>
+        ${["deadline_saved","deadline_invalid","limit_saved","limit_invalid"].includes(req.query.result)?'<p role="status" class="status">'+esc(messages.get(req.query.result))+'</p>':""}
         <p class="sub">全モニター共通。登録返信にはここで指定した日時を案内します。招待コードの有効期限とは別です。</p>
         <form method="post" action="${base}/trial-deadline">
           <label class="label">利用期限（日本時間）<input type="datetime-local" name="deadline" value="${esc(deadlineInput(trial.deadline))}" required></label>
           <button>利用期限を保存</button>
-        </form></section>
+        </form>
+        <form method="post" action="${base}/trial-limit">
+          <label class="label">試用期間中の通知上限（1人あたり）<input type="number" name="limit" min="1" step="1" value="${esc(trial.limit)}" required aria-describedby="trial-limit-note"></label>
+          <p class="sub" id="trial-limit-note">全モニター共通。変更はすぐ適用され、これまでの使用数はリセットされません。LINE公式側の送信上限は変わりません。</p>
+          <button>通知上限を保存</button></form></section>
         ${available>0?`<section class="card"><details><summary>コードだけを手動で発行</summary>
         <p class="sub">LINE公式からは送信しません。個別送信を使えない場合の方法です。</p>
         <form method="post" action="${base}/issue"><button>招待コマンドを発行</button></form></details></section>`:""}${lookup}`);
@@ -139,6 +145,12 @@ function createInviteUi(service=pilot,{
     try {
       const applied = await service.changeDeadline(req.body?.deadline);
       return res.redirect(303,base+"?result="+(applied?"deadline_saved":"deadline_invalid")+"#invite-trial-settings");
+    } catch { return fail(res); }
+  });
+  router.post("/trial-limit",async(req,res)=>{
+    try {
+      const applied = await service.changeNotificationLimit(req.body?.limit);
+      return res.redirect(303,base+"?result="+(applied?"limit_saved":"limit_invalid")+"#invite-trial-settings");
     } catch { return fail(res); }
   });
   router.post("/send",async(req,res)=>{
