@@ -62,10 +62,13 @@ function createMonitorMcp(service,{
     <body><main><h1>接続をやり直してください</h1><p>${esc(detail)}</p>
     <p>このページを再読み込みせず、ChatGPTの「ChatGPT–LINE連携」から接続を開き直してください。プラグインの作り直しは不要です。</p></main></body></html>`);
   }
-  function form(res,id,warning="",http=200) {
+  async function form(res,id,warning="",http=200) {
+    let limit=null;
+    try { limit=await service.trialLimit(); } catch {}
+    const quota=Number.isSafeInteger(limit) ? "通知の上限は試用期間中に合計"+limit+"通です。" : "送信は管理画面で設定された試用上限に従います。";
     return pageHeaders(res).status(http).send(`<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ChatGPT–LINE連携</title></head>
     <body><main><h1>自分のLINEをChatGPTに接続</h1><p>すでにモニター登録したLINEから、公式アカウントに「/通知接続」と送ってください。</p>
-    <p>ここで承認すると、ChatGPTからあなた自身のLINEに通知を送ることを許可します。通知の上限は試用期間中に合計20通です。</p>
+    <p>ここで承認すると、ChatGPTからあなた自身のLINEに通知を送ることを許可します。${esc(quota)}</p>
     ${warning?`<p role="alert">${esc(warning)}</p>`:""}
     <form method="post" action="${AUTH}/authorize"><input type="hidden" name="flow" value="${esc(id)}">
     <label>LINEに届いた接続コード <input name="pair" type="password" autocomplete="off" required maxlength="32" pattern="[0-9a-f]{32}"></label>
@@ -166,7 +169,7 @@ function createMonitorMcp(service,{
           const sentences={
             accepted:"LINEが通知を受け付けました。端末への到着はLINEでご確認ください。",
             unconfirmed:"LINEの受付を確認できません。二重送信防止のため、自動で再送しません。",
-            limit:"試用期間の上限20通に達しました。送信していません。",
+            limit:"試用期間の上限"+(Number.isSafeInteger(outcome.limit)?outcome.limit+"通":"")+"に達しました。送信していません。",
             expired:"試用の利用期限を過ぎています。送信していません。",
             unauthorized:"LINE連携が無効です。送信していません。",
             invalid:"通知文を1〜500文字で指定してください。",
