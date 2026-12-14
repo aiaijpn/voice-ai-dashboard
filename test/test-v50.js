@@ -108,9 +108,13 @@ test("prior LINE wording is passed for clarification, and stale/privileged rows 
 });
 
 test("startup probe verifies the live model contract without using user history", async () => {
-  pending.push({ kind: "fact", id: "workServices" });
+  pending.push(
+    { kind: "fact", id: "workServices" },
+    { kind: "explain", text: "図面から数量を求めるなら数量拾い出し、価格まで含める工程は積算です。" },
+    { kind: "explain", text: "この物流の話では倉庫間で荷物を移動することです。" },
+  );
   await warmV50();
-  assert.deepEqual(v50Status(), { state: "ready", context: true });
+  assert.deepEqual(v50Status(), { state: "ready", context: true, estimatingTerm: true, logisticsTerm: true });
   assert.equal(modelInputs[0].rid, "v50-startup-probe");
   assert.equal(modelInputs[0].textFormat.type, "json_schema");
   assert.equal(modelInputs[0].textFormat.strict, true);
@@ -144,4 +148,45 @@ test("a handoff request without a fresh offer cannot produce a ticket signal", a
   const r = await runConversationEngine({ currentEngine: "v50", userMessage: "引き継いで", conversationHistory: [expired] });
   assert.equal(r.data.handoffRequested, undefined);
   assert.equal(r.data.companyId, null);
+});
+
+test("the reported LINE terminology conversation stays in context through a FAQ miss or generic answer", async () => {
+  const user = "v50-construction-term";
+  pending.push({ kind: "reply", text: "工事見積もりではどの工程に手間がかかりますか？" });
+  await send(user, "工事の見積もりで、資材や機材の拾い上げに時間がかかります");
+  assert.match(await send(user, "＊状態"), /エンジン: V50/);
+  pending.push(
+    { kind: "lookup", query: "拾い上げの正式名称" },
+    { kind: "explain", text: "数量を拾う段階なら数量拾い出し、単価を掛けて費用を出すところまでなら工事積算です。" },
+  );
+  assert.match(await send(user, "拾い上げの正式名称は？"), /数量拾い出し.*工事積算/);
+  pending.push(
+    { kind: "reply", text: "会社名やテーマを教えてください。" },
+    { kind: "explain", text: "先ほどの見積もりの話なら、拾い上げは材料や機材などの所要量を洗い出す作業です。" },
+  );
+  const repair = await send(user, "全く知らない言葉には対応が出来ないか");
+  assert.match(repair, /見積もり.*拾い上げ/);
+  assert.doesNotMatch(repair, /会社名|テーマ/);
+  assert.match(modelInputs.at(-1).systemPrompt, /直前の公開FAQ検索に答えはなかった/);
+  assert.equal(state.stock.length, 0);
+});
+
+test("a separate industry uses earlier logistics context even when the latest wording omits the term", async () => {
+  const user = "v50-logistics-term";
+  pending.push(
+    { kind: "reply", text: "倉庫同士の移動についてですね。" },
+    { kind: "explain", text: "この会話の横持ちは、倉庫や拠点の間で荷物を移すことです。" },
+  );
+  await send(user, "配送先に送る前に倉庫間で移動することを横持ちと呼んでいます");
+  assert.match(await send(user, "それってどういう意味？"), /横持ち.*拠点の間/);
+  const call = JSON.parse(modelInputs.at(-1).userPrompt);
+  assert.equal(call.latest, "それってどういう意味？");
+  assert.match(call.history[0].text, /倉庫間.*横持ち/);
+});
+
+test("when the model is unavailable, a terminology question asks for a usage example without V40", async () => {
+  const r = await runConversationEngine({ currentEngine: "v50", userMessage: "トントン帳って何？" });
+  assert.match(r.data.replyText, /どんな作業の中/);
+  assert.doesNotMatch(r.data.replyText, /会社名|テーマ/);
+  assert.equal(state.stock.length, 0);
 });
