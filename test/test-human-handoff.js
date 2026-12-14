@@ -546,3 +546,16 @@ test("offer receipt does not mark an unsuccessful reply as read", async () => {
   assert.deepEqual(read, []);
   assert.deepEqual(replies.map((r) => r.sourceType), ["user_message"]);
 });
+
+test("operator self-test creates one ticket only after the V50 consent is verified", async () => {
+  const f = fixture();
+  const s = f.create();
+  await s.inbound(newEvent("self-unverified", { userId: supervisor, text: "引き継いで" }),
+    async () => ({ companyId: "takamura_ai" }));
+  assert.equal(f.rows.length, 0);
+  await s.inbound(newEvent("self-accepted", { userId: supervisor, text: "引き継いで" }),
+    async () => ({ companyId: "takamura_ai", handoffRequested: true }));
+  assert.equal(f.rows.length, 1);
+  assert.equal(f.pushes.length, 1);
+  assert.match(f.pushes[0].messages[0].text, /operator\/handoffs\//);
+});

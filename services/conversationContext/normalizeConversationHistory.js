@@ -1,5 +1,6 @@
 "use strict";
 
+const { OFFER_MEMO } = require("../v50/handoff");
 const {
   normalizeCompanyId,
 } = require("../company/companyIdNormalizer");
@@ -226,7 +227,7 @@ function normalizeConversationHistoryItem(item = {}) {
     companyName,
     sourceType,
     timestamp,
-    ...(sourceType === "ai_reply" && operatorMemo.startsWith("v40-rich-menu:") ? { operatorMemo } : {}),
+    ...(sourceType === "ai_reply" && (operatorMemo === OFFER_MEMO || operatorMemo.startsWith("v40-rich-menu:")) ? { operatorMemo } : {}),
   };
 }
 

@@ -115,3 +115,33 @@ test("startup probe verifies the live model contract without using user history"
   assert.equal(modelInputs[0].textFormat.type, "json_schema");
   assert.equal(modelInputs[0].textFormat.strict, true);
 });
+
+test("a concrete estimating consultation is summarized, and only explicit consent requests handoff", async () => {
+  const user = "v50-estimate-handoff";
+  pending.push(
+    { kind: "reply", text: "見積もり工程のどこに手間がかかっていますか？" },
+    { kind: "reply", text: "拾い上げの対象を一つか二つ教えてください。" },
+    { kind: "wrap", text: "見積もり工程のAI化で、作業日数・運搬・機材の拾い上げが負担なのですね。まず案件1件の拾い上げ結果を一覧にし、人が確かめる形から試せます。" },
+  );
+  await send(user, "仕事として見積もり工程にAIを使いたい");
+  await send(user, "拾い出す項目が多くて大変");
+  const reply = await send(user, "作業日数、運搬、機材など");
+  assert.match(reply, /作業日数・運搬・機材.*案件1件/s);
+  assert.match(reply, /「引き継いで」と送ってください/);
+  assert.equal(state.saved.at(-1).operatorMemo, "v50-handoff-offer");
+  assert.equal(state.saved.at(-1).companyId, "");
+
+  assert.match(await send(user, "引き継いで"), /引継ぎ受付を進めます/);
+  assert.equal(modelInputs.length, 3);
+  assert.equal(state.saved.at(-1).companyId, "takamura_ai");
+  assert.equal(state.saved.at(-1).operatorMemo, undefined);
+});
+
+test("a handoff request without a fresh offer cannot produce a ticket signal", async () => {
+  const expired = { sourceType: "ai_reply", operatorMemo: "v50-handoff-offer", text: "引継ぎの提案",
+    timestamp: Date.now() - 31 * 60000 };
+  pending.push({ kind: "reply", text: "まずご相談の内容を一つ教えてください。" });
+  const r = await runConversationEngine({ currentEngine: "v50", userMessage: "引き継いで", conversationHistory: [expired] });
+  assert.equal(r.data.handoffRequested, undefined);
+  assert.equal(r.data.companyId, null);
+});
