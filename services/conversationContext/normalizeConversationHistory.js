@@ -217,6 +217,7 @@ function normalizeConversationHistoryItem(item = {}) {
   const companyId = extractCompanyId(item);
   const companyName = extractCompanyName(item);
   const timestamp = toSafeString(item?.timestamp || "");
+  const operatorMemo = toSafeString(item?.operatorMemo || item?.operator_memo);
 
   return {
     role,
@@ -225,6 +226,7 @@ function normalizeConversationHistoryItem(item = {}) {
     companyName,
     sourceType,
     timestamp,
+    ...(sourceType === "ai_reply" && operatorMemo.startsWith("v40-rich-menu:") ? { operatorMemo } : {}),
   };
 }
 
