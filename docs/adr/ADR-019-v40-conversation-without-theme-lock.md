@@ -20,4 +20,8 @@
 
 `node --test test/test-v40.js test/test-automation-intake.js test/test-human-handoff.js` で、切替・固定無効・切替前履歴の排除・新規話題・追質問・曖昧時の聞き返し・既存動作を確認する。
 
-実機で試す場合は、まず staging のLINEで `＊V40` → `＊状態` → `スーツを作りたい` → `駐車場は？` → `相続の相談がしたい`。返答内容は実際のWiki登録状況に依存する。今回の実装PRは本番を切り替えない。
+## 本番確認
+
+対象は「交流会AIサポート【公式】」（`@816heedb`）。Messaging API の Webhook は `https://voice-ai-dashboard.onrender.com/webhook`。Eiichi AI Lab 2 はこの変更の対象に含めない。
+
+配信後は `/healthz` の `conversationV40: "no-theme-lock-v1"` を確認する。LINEでは `＊V40` → `＊状態` → `スーツを作りたい` → `駐車場は？` → `相続の相談がしたい` の順で、切替、継続、新規話題を確認できる。回答内容は Wiki の登録状況に依存する。テスト後、元のエンジンに戻す場合は `＊V381` または `＊通常` を送る。
