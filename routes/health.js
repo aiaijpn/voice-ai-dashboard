@@ -3,6 +3,7 @@
 const express = require("express");
 const { log } = require("../utils/logger");
 const { commonSemanticStatus } = require("../services/v40/semanticFaqRuntime");
+const { DEFAULT_CONVERSATION_ENGINE } = require("../services/conversationEngine/defaults");
 
 const router = express.Router();
 
@@ -22,6 +23,7 @@ router.get("/healthz", (req, res) => {
     time: new Date().toISOString(),
     appEnv,
     conversationV40: "no-theme-lock-v1",
+    defaultConversationEngine: DEFAULT_CONVERSATION_ENGINE,
     commonFaqV40: "active-only-v1",
     commonFaqSemanticV40: commonSemanticStatus(),
     operatorDashboard: "user-history-v1",

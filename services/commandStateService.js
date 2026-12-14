@@ -1,11 +1,15 @@
 "use strict";
 
 const { success, fail } = require("../utils/serviceResponse");
+const { DEFAULT_CONVERSATION_ENGINE } = require("./conversationEngine/defaults");
 const commandStateRepository = require("../repositories/commandStateRepository");
+
+const BOOT_STARTED_AT = Date.now();
 
 function buildDefaultState() {
   return {
-    currentEngine: "v35",
+    currentEngine: DEFAULT_CONVERSATION_ENGINE,
+    v40StartedAt: DEFAULT_CONVERSATION_ENGINE === "v40" ? BOOT_STARTED_AT : null,
     currentTheme: "",
     pendingThemeConfirm: null,
   };

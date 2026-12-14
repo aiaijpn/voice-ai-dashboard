@@ -111,6 +111,7 @@ for (const engine of ["v35", "v37", "v381"]) {
 
 test("older legal prompts cannot intercept automation or a generic question", async () => {
   const userId = "pending-old";
+  await setCurrentEngine({ botId, userId, engine: "v35" });
   await setPendingThemeConfirm({ botId, userId, pendingThemeConfirm: { candidates: [
     { companyId: "ikeda_law", displayName: "池田法律相談" },
   ] } });
