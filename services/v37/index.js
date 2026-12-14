@@ -24,7 +24,7 @@ async function runV37({
   userMessage,
   conversationHistory = [],
   forcedTheme = "",
-}, { resolve = resolveCompany } = {}) {
+}, { resolve = resolveCompany, wikiItems, commonReply = "" } = {}) {
   try {
     let companyResult = null;
 
@@ -61,6 +61,7 @@ async function runV37({
         companyId: companyResult.resolvedCompanyId,
         userQuestion: cleanedQuestion,
         faqKey: faqIntent.matched ? faqIntent.faqKey : "",
+        ...(wikiItems ? { wikiItems } : {}),
       });
 
       console.log("### V37 WIKI DEBUG ###", {
@@ -83,6 +84,11 @@ async function runV37({
       if (wikiResult?.found && wikiResult?.item?.answer_text) {
         wikiAnswer = String(wikiResult.item.answer_text).trim();
       }
+    }
+
+    // A scoped answer and a known follow-up keep their provider-specific behavior.
+    if (!wikiAnswer && commonReply && !companyResult.isConversationContinuing) {
+      return success({ replyText: commonReply }, "v40 common faq");
     }
 
     const replyMode = resolveReplyMode({

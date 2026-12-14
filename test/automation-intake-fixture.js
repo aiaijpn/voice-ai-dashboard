@@ -12,7 +12,7 @@ const companyRows = [
   ["ogata_souzoku", "相続対策なら尾形", "相続の尾形", "inheritance", "相続相談", "TRUE", "TRUE", "TRUE"],
   ["kanai_suit", "オーダースーツの金井", "オーダースーツ金井", "suits", "スーツ,採寸", "TRUE", "TRUE", "TRUE"],
 ];
-const state = { history: [], saved: [], ai: [], wiki: [], stock: [], line: [], read: [] };
+const state = { commonFaq: [], history: [], saved: [], ai: [], wiki: [], stock: [], line: [], read: [] };
 
 function stub(id, exports) {
   const filename = require.resolve(id);
@@ -37,6 +37,7 @@ stub("../services/historyService", {
 });
 stub("../services/companyWikiService", {
   getAllCompanyWikiItems: async () => [],
+  readV40WikiItems: async () => ({ commonItems: state.commonFaq }),
   findCompanyWikiAnswer: async (input) => {
     state.wiki.push(input);
     if (input.companyId === "kanai_suit" && input.faqKey === "parking") {

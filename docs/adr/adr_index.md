@@ -25,6 +25,7 @@
 | ADR-017 | Version1バックアップリポジトリ作成とブランチ運用 | Accepted |
 | [ADR-018](ADR-018-development-branch-and-render-separation.md) | 開発ブランチとRender本番の分離 | Accepted |
 | [ADR-019](ADR-019-v40-conversation-without-theme-lock.md) | V40 テーマ固定なしの会話継続 | Accepted |
+| [ADR-020](ADR-020-v40-common-faq.md) | V40 共通FAQと下書きの分離 | Accepted |
 
 ---
 

@@ -179,7 +179,7 @@ function pickFaqKeyCandidate(candidates = []) {
  *
  * @returns {Promise<Array>}
  */
-async function getAllCompanyWikiItems() {
+async function readWikiRows(columns) {
   if (!SPREADSHEET_ID) {
     throw new Error(
       "companyWikiService.getAllCompanyWikiItems: SPREADSHEET_ID is required"
@@ -190,16 +190,25 @@ async function getAllCompanyWikiItems() {
 
   const response = await sheets.spreadsheets.values.get({
     spreadsheetId: SPREADSHEET_ID,
-    range: `${COMPANY_WIKI_SHEET_NAME}!A:H`,
+    range: `${COMPANY_WIKI_SHEET_NAME}!${columns}`,
   });
 
-  const rows = Array.isArray(response?.data?.values) ? response.data.values : [];
+  return Array.isArray(response?.data?.values) ? response.data.values.slice(1) : [];
+}
 
-  if (rows.length <= 1) {
-    return [];
-  }
+async function getAllCompanyWikiItems() {
+  return (await readWikiRows("A:H")).map(mapRowToWikiItem);
+}
 
-  return rows.slice(1).map(mapRowToWikiItem);
+// V40 reads the existing company Wiki and the common block in one Sheets call.
+async function readV40WikiItems() {
+  const rows = await readWikiRows("A:O");
+  return {
+    companyItems: rows.filter((row) => String(row[0] || "").trim())
+      .map((row) => mapRowToWikiItem(row.slice(0, 8))),
+    commonItems: rows.filter((row) => row[9] === "common")
+      .map((row) => mapRowToWikiItem(row.slice(9, 15))),
+  };
 }
 
 /**
@@ -221,6 +230,7 @@ async function findCompanyWikiAnswer({
   companyId = "",
   userQuestion = "",
   faqKey = "",
+  wikiItems,
 }) {
   const safeCompanyId = String(companyId || "").trim();
   const normalizedQuestion = normalizeText(userQuestion);
@@ -233,7 +243,7 @@ async function findCompanyWikiAnswer({
     };
   }
 
-  const items = await getAllCompanyWikiItems();
+  const items = wikiItems ?? await getAllCompanyWikiItems();
 
   if (safeFaqKey) {
     const faqKeyCandidates = items.filter((item) => {
@@ -304,5 +314,6 @@ module.exports = {
   getWikiMatchQuestion,
   isWikiNearMatch,
   getAllCompanyWikiItems,
+  readV40WikiItems,
   findCompanyWikiAnswer,
 };
