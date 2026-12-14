@@ -28,7 +28,7 @@ router.get("/healthz", (req, res) => {
     conversationV50: "context-first-v1",
     conversationV50Probe: v50Status(),
     consultationHandoffV50: "summary-consent-v1",
-    terminologyV50: "context-explanation-v1",
+    terminologyV50: "context-explanation-v2",
     richMenuV40: "six-pages-v1",
     workAiConsultationV40: "context-v1",
     commonFaqV40: "active-only-v1",
