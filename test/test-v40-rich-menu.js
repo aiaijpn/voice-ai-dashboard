@@ -109,3 +109,54 @@ test("all six menu replies reach the LINE webhook response, including the consul
     assert.equal(state.saved.at(-1).operatorMemo, "v40-rich-menu:" + topic);
   }
 });
+
+test("V40 continues work AI consultation through three real webhook turns", async () => {
+  const { handleEvent } = require("../line/handler");
+  const userId = "work-ai-consultation";
+  const turns = [
+    ["仕事のAI活用について相談したい", /仕事でのAI活用.*いちばん手間/],
+    ["どんなサービスがある？", /見積書から請求書への転記.*報告書.*問い合わせ/],
+    ["効率化", /仕事の効率化ですね.*今いちばん時間がかかっている作業/],
+    ["このLINEで何が聞ける？", /共通FAQです/],
+    ["オーダースーツ金井の駐車場は？", /専用駐車場はありません/],
+  ];
+  state.commonFaq = [
+    { company_id: "common", normalized_question: turns[0][0], answer_text: "一般FAQです。", status: "active" },
+    { company_id: "common", normalized_question: turns[3][0], answer_text: "共通FAQです。", status: "active" },
+  ];
+
+  for (const [i, [question, pattern]] of turns.entries()) {
+    const id = userId + "-" + i;
+    await handleEvent({ type: "message", replyToken: id, webhookEventId: id, timestamp: Date.now(),
+      source: { type: "user", userId }, message: { type: "text", text: question } });
+    assert.equal(state.line.at(-1)?.token, id);
+    assert.match(state.line.at(-1).messages[0].text, pattern, question);
+    if (i < 3) {
+      assert.equal(state.saved.at(-1).operatorMemo, "v40-rich-menu:workAiConsult");
+      assert.equal(state.saved.at(-1).companyId, "");
+      assert.equal(state.stock.length, 0);
+    }
+    // The real history service adds a timestamp when the caller omits it.
+    state.history = state.saved.map(row => ({ ...row, timestamp: row.timestamp || Date.now() }));
+  }
+  assert.equal(state.saved.at(-1).companyId, "kanai_suit");
+});
+
+test("work AI follow-ups support rephrasing but do not revive stale or interrupted context", () => {
+  const now = 2_000_000;
+  const tagged = { sourceType: "ai_reply", operatorMemo: "v40-rich-menu:workAiConsult", timestamp: now - 100 };
+  const ask = (userMessage, conversationHistory = [tagged], time = now) =>
+    resolveRichMenu({ userMessage, conversationHistory, now: time });
+  for (const question of ["仕事のAI活用について相談したいです。", "業務にAIを取り入れたいです", "AIを仕事に活かしたくて相談したい"]) {
+    assert.equal(ask(question, [])?.richMenuTopic, "workAiConsult", question);
+  }
+  assert.match(ask("どんなことが出来るの？あるいはサービスがあるの？")?.replyText || "", /転記/);
+  assert.match(ask("テーマは、効率化")?.replyText || "", /効率化ですね/);
+  assert.equal(ask("効率化", []), null);
+  assert.equal(ask("どんなサービスがある？", [tagged], now + 31 * 60000), null);
+  assert.equal(ask("効率化", [tagged, { sourceType: "admin_message" }]), null);
+  assert.equal(ask("効率化", [tagged, { sourceType: "ai_reply", operatorMemo: "" }]), null);
+  assert.equal(ask("池田法律相談のサービスは？"), null);
+  assert.equal(ask("仕事のAI活用について相談したいわけではない", []), null);
+  assert.equal(ask("お試しはいくら？")?.richMenuTopic, "trial");
+});

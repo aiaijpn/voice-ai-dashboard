@@ -52,4 +52,11 @@ const DETAILS = {
   consultPrivacy: ["consult", "最初は個人情報や機密資料を送る必要はありません。会社名を出さず、「毎週〇〇を手で集計している」のように作業の概要だけで始められます。"],
 };
 
-module.exports = { BASE_URL, MENU, DETAILS };
+// Consultation replies use the same published examples as about/problems/consult.
+const WORK_AI_CONSULT = Object.freeze({
+  start: "仕事でのAI活用ですね。このLINEでご相談いただけます。普段の仕事で、いちばん手間がかかっている作業は何ですか？",
+  services: "たとえば、見積書から請求書への転記を減らす、毎週の報告書の下書きを作る、LINEの問い合わせ受付をラクにする、といった支援ができます。どの作業をラクにしたいですか？",
+  efficiency: "仕事の効率化ですね。まずは繰り返しの多い作業を一つ選び、手間がかかる部分から見直せます。今いちばん時間がかかっている作業は何ですか？",
+});
+
+module.exports = { BASE_URL, MENU, DETAILS, WORK_AI_CONSULT };
