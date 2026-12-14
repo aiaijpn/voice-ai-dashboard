@@ -155,6 +155,7 @@ const {
 } = require("../historyService");
 
 const {
+  buildDefaultState,
   getCommandState,
   setPendingThemeConfirm,
   clearPendingThemeConfirm,
@@ -314,9 +315,9 @@ async function processMessage(context = {}) {
 
     const commandState = commandStateResult?.success
       ? commandStateResult.data
-      : { currentEngine: "v35", currentTheme: "", pendingThemeConfirm: null };
+      : buildDefaultState();
 
-    const currentEngine = String(commandState.currentEngine || "v35").trim().toLowerCase();
+    const currentEngine = String(commandState.currentEngine || buildDefaultState().currentEngine).trim().toLowerCase();
     const useV40 = currentEngine === "v40";
     let forcedTheme = useV40 ? "" : String(commandState.currentTheme || "").trim();
     let engineUserMessage = userMessage;

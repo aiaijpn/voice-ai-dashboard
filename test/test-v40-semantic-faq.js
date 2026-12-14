@@ -75,3 +75,19 @@ test("embedding outage is nonblocking and shares concurrent initialization", asy
   assert.equal(s.status().state, "unavailable");
   assert.equal(await s.find(question, entries), "");
 });
+
+test("allows a strong close match like the live probe but still rejects a true near tie", async () => {
+  const vec = n => [n, Math.sqrt(1 - n * n)];
+  const probe = new Map([[known.normalize("NFKC"), vec(.648)], ["どんなことを聞けますか?", vec(.648)],
+    ["通知を止めたい", vec(.636)], ["配信通知の設定", vec(.636)], [question, [1, 0]], ["LINEでなにが出来る?", [1, 0]],
+    ["同じくらい?", [Math.cos(.008), -Math.sin(.008)]]]);
+  const s = createSemanticFaq({ canaries: [], embed: async texts => texts.map(text => probe.get(text)) });
+  await s.warm(entries);
+  assert.equal(await s.find(question, entries), answer);
+  const trulyTied = new Map(probe);
+  trulyTied.set("通知を止めたい", vec(.644));
+  trulyTied.set("配信通知の設定", vec(.644));
+  const t = createSemanticFaq({ canaries: [], embed: async texts => texts.map(text => trulyTied.get(text)) });
+  await t.warm(entries);
+  assert.equal(await t.find(question, entries), "");
+});

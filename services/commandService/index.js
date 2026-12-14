@@ -2,6 +2,7 @@
 
 const { success, fail } = require("../../utils/serviceResponse");
 const { parseCommand } = require("./parseCommand");
+const { DEFAULT_CONVERSATION_ENGINE } = require("../conversationEngine/defaults");
 const { normalizeCompanyId } = require("../company/companyIdNormalizer");
 const {
   getCompaniesForFixedTheme,
@@ -112,7 +113,7 @@ async function getThemeLabel(companyId = "") {
 }
 
 async function buildStateReply(state = {}) {
-  const engine = String(state.currentEngine || "v35").toUpperCase();
+  const engine = String(state.currentEngine || DEFAULT_CONVERSATION_ENGINE).toUpperCase();
   if (engine === "V40") {
     return "【現在の状態】\n・エンジン: V40\n・テーマ固定: 無効（会話の流れから判定）";
   }
@@ -152,7 +153,7 @@ function buildCommandListReply(currentEngine = "") {
     "・＊V37: 安全ガード型エンジン",
     "・＊V381: テーマ固定wiki判定エンジン",
     "・＊V40: テーマ固定なし・会話の流れで判定",
-    "・＊通常: 通常会話へ戻す",
+    "・＊通常: 従来のV35へ切替",
     "",
     "■ テーマ固定",
     "・＊テーマ一覧: 固定可能テーマ一覧",
@@ -233,7 +234,7 @@ function buildEngineListReply() {
     "・＊V37: 安全ガード型エンジン",
     "・＊V381: テーマ固定wiki判定エンジン",
     "・＊V40: テーマ固定なし・会話の流れで判定",
-    "・＊通常: 通常会話へ戻す",
+    "・＊通常: 従来のV35へ切替",
     "・＊OFF: AI応答停止",
     "",
     "現在の状態は「＊状態」で確認できます。",

@@ -5,6 +5,8 @@ const { normalizeCommonQuestion } = require("./commonFaq");
 
 const MIN_SCORE = 0.55;
 const MIN_MARGIN = 0.04;
+const STRONG_SCORE = 0.60;
+const STRONG_MIN_MARGIN = 0.01;
 const CANARIES = [
   { query: "LINEでなにが出来る？", expected: "このLINEで何が聞ける？" },
   { query: "ここで何を聞ける？", expected: "このLINEで何が聞ける？" },
@@ -13,6 +15,9 @@ const CANARIES = [
   { query: "三番目の素数はいくつ？" },
   { query: "日本の首都はどこですか？" },
   { query: "今月の円相場を予想して" },
+  { query: "通知を切るにはどうすればいい？", expected: "通知を止めたい" },
+  { query: "LINEの株価はいくらですか？" },
+  { query: "東京から大阪までの新幹線の速さを教えて" },
 ];
 
 function packItems(items) {
@@ -64,7 +69,8 @@ function rank(query, entries, vectors) {
 }
 
 function accepts(result) {
-  return result.score >= MIN_SCORE && result.margin >= MIN_MARGIN;
+  return (result.score >= MIN_SCORE && result.margin >= MIN_MARGIN) ||
+    (result.score >= STRONG_SCORE && result.margin >= STRONG_MIN_MARGIN);
 }
 
 function createSemanticFaq({ embed, canaries = CANARIES, cooldownMs = 60000 }) {

@@ -37,9 +37,11 @@ function appendUserHistory() {
   state.history = state.saved.filter((row) => row.sourceType === "user_message");
 }
 
-test("V40 is opt-in and engine selection, state and help do not expose old theme settings", async () => {
+test("V40 is the startup default and engine selection, state and help do not expose old theme settings", async () => {
   const user = "v40-commands";
-  assert.equal((await settings(user)).currentEngine, "v35");
+  assert.equal((await settings(user)).currentEngine, "v40");
+  assert.match((await command(user, "＊状態")).replyText, /V40[\s\S]*無効/);
+  assert.equal(typeof (await settings(user)).v40StartedAt, "number");
   assert.deepEqual(parseCommand("*v4.0"), { type: "set_engine", engine: "v40" });
   assert.equal(parseCommand("V40"), null);
   assert.match((await command(user, "＊エンジン")).replyText, /＊V40/);
@@ -48,7 +50,10 @@ test("V40 is opt-in and engine selection, state and help do not expose old theme
   assert.doesNotMatch((await command(user, "＊使い方")).replyText, /＊固定|＊解除/);
   assert.doesNotMatch((await command(user, "＊コマンド")).replyText, /＊固定|＊解除/);
   assert.equal((await settings(user)).currentEngine, "v40");
-  assert.equal((await settings("another-user")).currentEngine, "v35");
+  assert.equal((await settings("another-user")).currentEngine, "v40");
+  assert.match((await command(user, "＊通常")).replyText, /V35 に切り替え/);
+  assert.equal((await settings(user)).currentEngine, "v35");
+  assert.equal((await settings("another-user")).currentEngine, "v40");
 });
 
 test("fixed-theme commands do not change saved legacy state and V381 can resume it", async () => {

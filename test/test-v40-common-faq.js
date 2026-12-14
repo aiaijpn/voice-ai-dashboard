@@ -5,7 +5,6 @@ const { beforeEach, test } = require("node:test");
 const { exact, state } = require("./automation-intake-fixture");
 const { runConversationEngine } = require("../services/conversationEngine");
 const { processMessage } = require("../services/messageService");
-const { setCurrentEngine } = require("../services/commandStateService");
 const { findCommonReply } = require("../services/v40/commonFaq");
 
 const botId = "voice-ai-dashboard";
@@ -31,7 +30,7 @@ test("common FAQ uses exact normalized aliases, active rows, and an unambiguous 
 test("V40 returns an active answer without a company label or a question-stock entry", async () => {
   state.commonFaq = [common()];
   const userId = "active-common";
-  await setCurrentEngine({ botId, userId, engine: "v40" });
+  // No engine selection: new users start on V40.
   const result = await processMessage({ bot_id: botId, userId, text: question });
   assert.equal(result.success, true, result.message);
   assert.equal(result.data.replyText, activeAnswer);

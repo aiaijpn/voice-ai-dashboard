@@ -505,14 +505,14 @@ test("a normal LINE reply hides the internal no-topic banner without changing th
     message: { type: "text", text: "こんばんは！", markAsReadToken: "read-ordinary" },
   });
   assert.equal(state.line.length, 1);
-  assert.equal(state.line[0].messages[0].text, "詳細を教えてください。");
+  assert.equal(state.line[0].messages[0].text, "どの内容についてのご質問でしょうか？\n会社名やテーマをもう少しだけ具体的に教えてください。");
   assert.deepEqual(state.read, ["read-ordinary"]);
   assert.equal(f.pushes.length, 0);
 });
 
 test("typed number still selects the existing numbered company menu when one is pending", async (t) => {
   const { handleEvent } = require("../line/handler");
-  const { setPendingThemeConfirm, getCommandState } = require("../services/commandStateService");
+  const { setCurrentEngine, setPendingThemeConfirm, getCommandState } = require("../services/commandStateService");
   const f = fixture();
   const original = handoffService.inbound;
   handoffService.inbound = f.create().inbound;
@@ -520,6 +520,7 @@ test("typed number still selects the existing numbered company menu when one is 
   state.line.length = 0;
   state.saved.length = 0;
   const botId = process.env.BOT_ID || "voice-ai-dashboard";
+  await setCurrentEngine({ botId, userId: other, engine: "v381" });
   await setPendingThemeConfirm({ botId, userId: other, pendingThemeConfirm: {
     candidates: [{ companyId: "ikeda_law", displayName: "池田法律相談" }],
   } });

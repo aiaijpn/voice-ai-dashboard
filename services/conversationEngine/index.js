@@ -16,6 +16,7 @@ const { success, fail } = require("../../utils/serviceResponse");
 const { runV35 } = require("../v35");
 const { runV37 } = require("../v37");
 const { runV40 } = require("../v40");
+const { DEFAULT_CONVERSATION_ENGINE } = require("./defaults");
 const {
   classifyConsultationIntake,
   buildConsultationIntakeReply,
@@ -27,7 +28,7 @@ function getEngineVersion(params = {}) {
     return fromParams;
   }
 
-  return String(process.env.CONVERSATION_ENGINE_VERSION || "v35")
+  return String(process.env.CONVERSATION_ENGINE_VERSION || DEFAULT_CONVERSATION_ENGINE)
     .trim()
     .toLowerCase();
 }
