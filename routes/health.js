@@ -21,6 +21,7 @@ router.get("/healthz", (req, res) => {
     time: new Date().toISOString(),
     appEnv,
     conversationV40: "no-theme-lock-v1",
+    commonFaqV40: "active-only-v1",
     operatorDashboard: "user-history-v1",
     operatorNotification: "daily-policy-v2",
     operatorSelfDailyLimit: "unlimited-by-default-v1",
