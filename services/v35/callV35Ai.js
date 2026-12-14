@@ -32,13 +32,15 @@ async function callV35Ai(input = {}) {
     rid = "no_rid",
     systemPrompt = "",
     userPrompt = "",
+    model: requestedModel,
+    timeoutMs,
   } = input;
 
   try {
     /**
      * モデル指定
      */
-    const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
+    const model = requestedModel || process.env.OPENAI_MODEL || "gpt-4o-mini";
 
     /**
      * OpenAI 呼び出し
@@ -55,7 +57,7 @@ async function callV35Ai(input = {}) {
           content: userPrompt,
         },
       ],
-    });
+    }, timeoutMs ? { timeout: timeoutMs, maxRetries: 0 } : undefined);
 
     /**
      * テキスト抽出（安全に）

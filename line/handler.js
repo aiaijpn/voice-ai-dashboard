@@ -22,6 +22,7 @@ const { log, error: logError } = require("../utils/logger");
 const { processMessage } = require("../services/messageService/index");
 const { executeCommand } = require("../services/commandService");
 const { getCommandState } = require("../services/commandStateService");
+const { noThemeLock } = require("../services/conversationEngine/defaults");
 const { isMenuProgramQuestion } = require("../services/v40/richMenu");
 const lineSender = require("../modules/lineSender");
 const { handoffService, dashboardCommand } = require("../services/handoffService");
@@ -219,7 +220,7 @@ async function handleEvent(event, ctx = {}) {
     let guidance = input.userId && buildIntakeGuidance(input.text, { restrictedCommand: Boolean(dashboard) });
     if (guidance && !dashboard && isMenuProgramQuestion(input.text)) {
       const settings = await getCommandState({ botId: input.botId, userId: input.userId });
-      if (settings?.data?.currentEngine === "v40") guidance = "";
+      if (noThemeLock(settings?.data?.currentEngine)) guidance = "";
     }
     return handoffService.inbound(input, guidance ? () => sendIntakeGuidance({ ...input, ...delivery }, guidance) : normal);
   }
@@ -228,7 +229,7 @@ async function handleEvent(event, ctx = {}) {
     if (selection.typed && !selection.details) {
       const state = await getCommandState({ botId: input.botId, userId: input.userId });
       // Keep bare numbers reserved while a different numbered menu is awaiting a choice.
-      if (state?.data?.currentEngine !== "v40" &&
+      if (!noThemeLock(state?.data?.currentEngine) &&
           Array.isArray(state?.data?.pendingThemeConfirm?.candidates) &&
           state.data.pendingThemeConfirm.candidates.length > 0) return normal();
     }

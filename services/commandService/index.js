@@ -2,7 +2,7 @@
 
 const { success, fail } = require("../../utils/serviceResponse");
 const { parseCommand } = require("./parseCommand");
-const { DEFAULT_CONVERSATION_ENGINE } = require("../conversationEngine/defaults");
+const { DEFAULT_CONVERSATION_ENGINE, noThemeLock } = require("../conversationEngine/defaults");
 const { normalizeCompanyId } = require("../company/companyIdNormalizer");
 const {
   getCompaniesForFixedTheme,
@@ -114,8 +114,8 @@ async function getThemeLabel(companyId = "") {
 
 async function buildStateReply(state = {}) {
   const engine = String(state.currentEngine || DEFAULT_CONVERSATION_ENGINE).toUpperCase();
-  if (engine === "V40") {
-    return "【現在の状態】\n・エンジン: V40\n・テーマ固定: 無効（会話の流れから判定）";
+  if (noThemeLock(engine.toLowerCase())) {
+    return `【現在の状態】\n・エンジン: ${engine}\n・テーマ固定: 無効（会話の流れから判定）`;
   }
   const theme = state.currentTheme
     ? await getThemeLabel(state.currentTheme)
@@ -129,7 +129,7 @@ async function buildStateReply(state = {}) {
 }
 
 function buildCommandListReply(currentEngine = "") {
-  if (currentEngine === "v40") {
+  if (noThemeLock(currentEngine)) {
     return [
       "【コマンド一覧】",
       "・＊コマンド: この一覧を表示",
@@ -153,6 +153,7 @@ function buildCommandListReply(currentEngine = "") {
     "・＊V37: 安全ガード型エンジン",
     "・＊V381: テーマ固定wiki判定エンジン",
     "・＊V40: テーマ固定なし・会話の流れで判定",
+    "・＊V50: AIが直前の文脈から会話を組み立てる",
     "・＊通常: 従来のV35へ切替",
     "",
     "■ テーマ固定",
@@ -167,9 +168,9 @@ function buildCommandListReply(currentEngine = "") {
 }
 
 function buildUsageReply(currentEngine = "") {
-  if (currentEngine === "v40") {
+  if (noThemeLock(currentEngine)) {
     return [
-      "【V40の使い方】",
+      `【${currentEngine.toUpperCase()}の使い方】`,
       "相談内容をそのまま送ってください。",
       "続けて聞くときは「駐車場は？」のように質問できます。",
       "話題を変えるときは会社名や新しい相談内容を送ってください。",
@@ -234,6 +235,7 @@ function buildEngineListReply() {
     "・＊V37: 安全ガード型エンジン",
     "・＊V381: テーマ固定wiki判定エンジン",
     "・＊V40: テーマ固定なし・会話の流れで判定",
+    "・＊V50: AIが直前の文脈から会話を組み立てる",
     "・＊通常: 従来のV35へ切替",
     "・＊OFF: AI応答停止",
     "",
@@ -287,8 +289,8 @@ async function executeCommand({ botId, userId, text }) {
       return success({ handled: true, replyText: "現在の設定を確認できませんでした。もう一度お試しください。" }, "state unavailable");
     }
     currentEngine = result.data?.currentEngine || "";
-    if (currentEngine === "v40" && THEME_COMMANDS.has(command.type)) {
-      return success({ handled: true, replyText: V40_THEME_DISABLED }, "theme commands disabled in v40");
+    if (noThemeLock(currentEngine) && THEME_COMMANDS.has(command.type)) {
+      return success({ handled: true, replyText: V40_THEME_DISABLED }, "theme commands disabled");
     }
   }
 

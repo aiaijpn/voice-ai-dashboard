@@ -1,7 +1,7 @@
 "use strict";
 
 const { success, fail } = require("../utils/serviceResponse");
-const { DEFAULT_CONVERSATION_ENGINE } = require("./conversationEngine/defaults");
+const { DEFAULT_CONVERSATION_ENGINE, noThemeLock } = require("./conversationEngine/defaults");
 const commandStateRepository = require("../repositories/commandStateRepository");
 
 const BOOT_STARTED_AT = Date.now();
@@ -9,7 +9,7 @@ const BOOT_STARTED_AT = Date.now();
 function buildDefaultState() {
   return {
     currentEngine: DEFAULT_CONVERSATION_ENGINE,
-    v40StartedAt: DEFAULT_CONVERSATION_ENGINE === "v40" ? BOOT_STARTED_AT : null,
+    v40StartedAt: noThemeLock(DEFAULT_CONVERSATION_ENGINE) ? BOOT_STARTED_AT : null,
     currentTheme: "",
     pendingThemeConfirm: null,
   };
@@ -46,7 +46,7 @@ async function setCurrentEngine({ botId, userId, engine }) {
     userId,
     patch: {
       currentEngine,
-      v40StartedAt: currentEngine === "v40" ? Date.now() : null,
+      v40StartedAt: noThemeLock(currentEngine) ? Date.now() : null,
     },
   });
 }
