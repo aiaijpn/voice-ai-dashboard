@@ -34,6 +34,7 @@ async function callV35Ai(input = {}) {
     userPrompt = "",
     model: requestedModel,
     timeoutMs,
+    textFormat,
   } = input;
 
   try {
@@ -47,6 +48,7 @@ async function callV35Ai(input = {}) {
      */
     const response = await client.responses.create({
       model,
+      ...(textFormat ? { text: { format: textFormat }, max_output_tokens: 480, store: false } : {}),
       input: [
         {
           role: "system",
@@ -92,6 +94,8 @@ async function callV35Ai(input = {}) {
       message: error?.message || "callV35Ai failed",
       data: {
         rid,
+        issue: error?.name === "APIConnectionTimeoutError" ? "timeout" :
+          (Number.isInteger(error?.status) ? `http-${error.status}` : "request-error"),
       },
     };
   }

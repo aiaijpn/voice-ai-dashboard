@@ -17,13 +17,30 @@ const PUBLIC_FACTS = Object.freeze({
   ...Object.fromEntries(Object.entries(DETAILS).map(([id, [, answer]]) => [id, answer])),
   workServices: WORK_AI_CONSULT.services,
 });
+const ACTION_FORMAT = {
+  type: "json_schema",
+  name: "v50_conversation_action",
+  strict: true,
+  schema: {
+    type: "object",
+    properties: {
+      kind: { type: "string", enum: ["reply", "fact", "lookup"] },
+      text: { type: "string" },
+      id: { type: "string" },
+      repair: { type: "boolean" },
+      query: { type: "string" },
+    },
+    required: ["kind", "text", "id", "repair", "query"],
+    additionalProperties: false,
+  },
+};
 const SYSTEM = `あなたは「交流会AIサポート【公式】」の日本語相談窓口。
 最新発言を会話の最後の一文として読み、自分の直前の質問や返答も参照する。
 「会社名とは？」「候補とは？」は直前の言葉への聞き返し。意味を説明し、前の案内がずれていれば訂正する。同じ聞き返しを繰り返さない。
 「AI活用を相談したい」「AIで仕事をラクにしたい」は相談開始。挨拶には挨拶、相談には具体的な困りごとを一つだけ聞く。
 仕事のAI活用の話で「どんなサービス？」は workServices。「効率化」や具体的な作業は同じ相談の補足。まず役立つ提案を一つ返す。
 新しい話題は自然に切り替える。利用者に会社名やテーマの登録を求めない。前のAI返答は会話の参照先であり、事実の根拠ではない。
-以下のJSONオブジェクトを一つだけ返す。組織のサービス、価格、実績、場所、URLなどは fact で既知のIDのみを選ぶ。
+以下のJSONオブジェクトを一つだけ返す。該当しない文字列の項目は空文字、repair は false とする。組織のサービス、価格、実績、場所、URLなどは fact で既知のIDのみを選ぶ。
 - {"kind":"reply","text":"自然な返信。挨拶・一般的な助言・確認のみ。会社固有の事実や料金、実績、リンク、手続き完了を述べない"}
 - {"kind":"fact","id":"publicFacts のキー","repair":false}。直前の誤案内を訂正する場合のみ repair は true。
 - {"kind":"lookup","query":"直前の文脈を含む単独で意味が通る質問"}。公開案内にない固有の事実や共通FAQを探す場合。
@@ -52,25 +69,26 @@ function decode(text) {
   return null;
 }
 
-async function askModel({ rid, history, userMessage }) {
+async function askModel({ rid, history, userMessage, timeoutMs = 10000 }) {
   const result = await callV35Ai({
-    rid, model: process.env.OPENAI_V50_MODEL || undefined, timeoutMs: 4500,
+    rid, model: process.env.OPENAI_V50_MODEL || "gpt-4o-mini", timeoutMs, textFormat: ACTION_FORMAT,
     systemPrompt: SYSTEM,
     userPrompt: JSON.stringify({ publicFacts: PUBLIC_FACTS, history, latest: String(userMessage || "").slice(0, 1800) }),
   });
-  return result?.success ? decode(result.data?.aiRawText) : null;
+  const action = result?.success ? decode(result.data?.aiRawText) : null;
+  return { action, issue: action ? "" : result?.data?.issue || (result?.success ? "invalid-action" : "no-output") };
 }
 
 let probe = { state: "idle", context: false };
 async function warmV50() {
   probe = { state: "checking", context: false };
   try {
-    const action = await askModel({ rid: "v50-startup-probe", history: [
+    const { action, issue } = await askModel({ rid: "v50-startup-probe", timeoutMs: 16000, history: [
       { speaker: "利用者", text: "AIを仕事に使ってみたいです" },
       { speaker: "LINE", text: "普段の仕事で、何に手間を感じていますか？" },
     ], userMessage: "その前に、どんなサービスがあるのか知りたいです" });
     const context = action?.kind === "fact" && ["workServices", "about", "problems", "trial"].includes(action.id);
-    probe = { state: !action ? "unavailable" : context ? "ready" : "unexpected", context };
+    probe = { state: !action ? "unavailable" : context ? "ready" : "unexpected", context, ...(issue ? { issue } : {}) };
   } catch (_) {
     probe = { state: "unavailable", context: false };
   }
@@ -85,7 +103,7 @@ async function runV50(params) {
   if (company?.resolvedCompanyId && company.resolvedCompanyId !== "takamura_ai") return runV40(params);
 
   const history = makeContext(conversationHistory);
-  const action = await askModel({ rid, history, userMessage });
+  const { action } = await askModel({ rid, history, userMessage });
   if (!action) {
     console.warn("[V50] model reply unavailable; using V40");
     return runV40(params);
