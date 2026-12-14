@@ -16,7 +16,8 @@ const { success, fail } = require("../../utils/serviceResponse");
 const { runV35 } = require("../v35");
 const { runV37 } = require("../v37");
 const { runV40 } = require("../v40");
-const { DEFAULT_CONVERSATION_ENGINE } = require("./defaults");
+const { runV50 } = require("../v50");
+const { DEFAULT_CONVERSATION_ENGINE, noThemeLock } = require("./defaults");
 const { isMenuProgramQuestion } = require("../v40/richMenu");
 const {
   classifyConsultationIntake,
@@ -65,11 +66,11 @@ async function runConversationEngine(params = {}) {
     }
 
     const intake = classifyConsultationIntake(
-      params.userMessage, engineVersion === "v40" ? "" : params.forcedTheme
+      params.userMessage, noThemeLock(engineVersion) ? "" : params.forcedTheme
     );
-    const programQuestion = engineVersion === "v40" && intake?.action === "accept" &&
+    const programQuestion = noThemeLock(engineVersion) && intake?.action === "accept" &&
       intake.companyId === "takamura_ai" && isMenuProgramQuestion(params.userMessage);
-    if (intake && !programQuestion) {
+    if (intake && !programQuestion && !(engineVersion === "v50" && intake.action === "clarify")) {
       return success(
         normalizeEngineData(buildConsultationIntakeReply(intake)),
         `consultation intake: ${intake.action}`
@@ -78,7 +79,9 @@ async function runConversationEngine(params = {}) {
 
     let rawResult = null;
 
-    if (engineVersion === "v40") {
+    if (engineVersion === "v50") {
+      rawResult = await runV50(params);
+    } else if (engineVersion === "v40") {
       rawResult = await runV40(params);
     } else if (engineVersion === "v37" || engineVersion === "v381") {
       rawResult = await runV37(params);

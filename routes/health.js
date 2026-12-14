@@ -2,6 +2,7 @@
 
 const express = require("express");
 const { log } = require("../utils/logger");
+const { v50Status } = require("../services/v50");
 const { commonSemanticStatus } = require("../services/v40/semanticFaqRuntime");
 const { DEFAULT_CONVERSATION_ENGINE } = require("../services/conversationEngine/defaults");
 
@@ -24,6 +25,8 @@ router.get("/healthz", (req, res) => {
     appEnv,
     conversationV40: "no-theme-lock-v1",
     defaultConversationEngine: DEFAULT_CONVERSATION_ENGINE,
+    conversationV50: "context-first-v1",
+    conversationV50Probe: v50Status(),
     richMenuV40: "six-pages-v1",
     workAiConsultationV40: "context-v1",
     commonFaqV40: "active-only-v1",

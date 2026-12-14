@@ -39,6 +39,10 @@ function parseCommand(text = "") {
     return { type: "set_engine", engine: "v381" };
   }
 
+  if (prefixed && (upper === "V50" || upper === "V5.0")) {
+    return { type: "set_engine", engine: "v50" };
+  }
+
   if (prefixed && (upper === "V40" || upper === "V4.0")) {
     return { type: "set_engine", engine: "v40" };
   }

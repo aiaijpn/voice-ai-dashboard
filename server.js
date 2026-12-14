@@ -10,6 +10,8 @@ const express = require("express");
 const operatorProfileRoutes = require("./routes/operatorProfile");
 const basicAuth = require("./middleware/basicAuth");
 const healthRoutes = require("./routes/health");
+const { warmV50 } = require("./services/v50");
+const { DEFAULT_CONVERSATION_ENGINE } = require("./services/conversationEngine/defaults");
 const { warmCommonSemantic } = require("./services/v40/semanticFaqRuntime");
 const operatorPanelRoutes = require("./routes/operatorPanel");
 const operatorHistoryRoutes = require("./routes/operatorHistory");
@@ -146,6 +148,7 @@ if (require.main === module) {
   app.listen(PORT, () => {
     log(`🟢 Server running on port ${PORT}`);
     void warmCommonSemantic();
+    if (DEFAULT_CONVERSATION_ENGINE === "v50") void warmV50();
   });
 }
 module.exports = app;

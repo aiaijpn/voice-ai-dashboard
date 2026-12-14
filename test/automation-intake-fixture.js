@@ -19,6 +19,7 @@ function stub(id, exports) {
   require.cache[filename] = { id: filename, filename, loaded: true, exports };
 }
 
+process.env.STARTUP_CONVERSATION_ENGINE ??= "v40";
 process.env.SPREADSHEET_ID = "offline-fixture";
 process.env.GOOGLE_SERVICE_ACCOUNT_JSON = "{}";
 delete process.env.GOOGLE_SERVICE_ACCOUNT_FILE;

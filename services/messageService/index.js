@@ -161,6 +161,7 @@ const {
   clearPendingThemeConfirm,
 } = require("../commandStateService");
 const { runConversationEngine } = require("../conversationEngine");
+const { noThemeLock } = require("../conversationEngine/defaults");
 const { richMenuMemo } = require("../v40/richMenu");
 const {
   SWITCH_KIND,
@@ -319,12 +320,12 @@ async function processMessage(context = {}) {
       : buildDefaultState();
 
     const currentEngine = String(commandState.currentEngine || buildDefaultState().currentEngine).trim().toLowerCase();
-    const useV40 = currentEngine === "v40";
-    let forcedTheme = useV40 ? "" : String(commandState.currentTheme || "").trim();
+    const useNoThemeLock = noThemeLock(currentEngine);
+    let forcedTheme = useNoThemeLock ? "" : String(commandState.currentTheme || "").trim();
     let engineUserMessage = userMessage;
     const intake = classifyConsultationIntake(userMessage, forcedTheme);
     let skipThemeMatch = Boolean(intake);
-    const pending = useV40 ? null : commandState.pendingThemeConfirm;
+    const pending = useNoThemeLock ? null : commandState.pendingThemeConfirm;
 
     if (currentEngine !== "off" && intake?.action === "confirm-switch") {
       await setPendingThemeConfirm({
@@ -371,7 +372,7 @@ async function processMessage(context = {}) {
       skipThemeMatch = true;
     }
 
-    if (!useV40 && !forcedTheme && !skipThemeMatch) {
+    if (!useNoThemeLock && !forcedTheme && !skipThemeMatch) {
       const themeMatchResult = await matchCompanyTheme({ userMessage });
 
       if (
@@ -412,7 +413,7 @@ async function processMessage(context = {}) {
       conversationHistory,
       currentEngine,
       forcedTheme,
-      ...(useV40 ? { v40StartedAt: commandState.v40StartedAt } : {}),
+      ...(useNoThemeLock ? { v40StartedAt: commandState.v40StartedAt } : {}),
     });
 
     if (!engineResult?.success) {
