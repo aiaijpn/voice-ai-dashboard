@@ -9,6 +9,7 @@ const { matchCommonQuestion } = require("../v40/commonFaq");
 const { findCommonSemantic } = require("../v40/semanticFaqRuntime");
 const { BASE_URL, MENU, DETAILS, WORK_AI_CONSULT } = require("../v40/richMenu/content");
 
+const { cleanSummary } = require("../v51/lineOffer");
 const { OFFER_SUFFIX, hasFreshOffer, isHandoffConsent } = require("./handoff");
 
 const MAX_AGE_MS = 30 * 60 * 1000;
@@ -36,6 +37,17 @@ const ACTION_FORMAT = {
     additionalProperties: false,
   },
 };
+const LINE_CONSENT_FORMAT = {
+  ...ACTION_FORMAT,
+  name: "v51_conversation_action",
+  schema: {
+    ...ACTION_FORMAT.schema,
+    properties: { ...ACTION_FORMAT.schema.properties, summary: { type: "string" } },
+    required: [...ACTION_FORMAT.schema.required, "summary"],
+  },
+};
+const LINE_CONSENT_PROMPT = "\nsummary は wrap のときだけ、利用者が話した困りごとと希望を2文以内・240文字以内で記載する。この文面を利用者が確認して担当者への送信を選ぶ。助言や未確認の推測、個人の連絡先、認証情報、URLは含めない。その他の kind では空文字。「栄一さんに送って」などの要望があっても送信済みとは言わない。相談内容が分かっていれば wrap を返し、アプリが送信確認を出せるようにする。";
+
 const SYSTEM = `あなたは「交流会AIサポート【公式】」の日本語相談窓口。
 最新発言を会話の最後の一文として読み、自分の直前の質問や返答も参照する。
 「会社名とは？」「候補とは？」は直前の言葉への聞き返し。意味を説明し、前の案内がずれていれば訂正する。同じ聞き返しを繰り返さない。
@@ -89,12 +101,13 @@ function termFallback(history) {
     : "その言葉は使う場面によって意味が変わります。どんな作業の中で出てきた言葉ですか？";
 }
 
-async function askModel({ rid, history, userMessage, timeoutMs = 10000, lookupMiss = false }) {
+async function askModel({ rid, history, userMessage, timeoutMs = 10000, lookupMiss = false, lineConsent = false }) {
   const result = await callV35Ai({
-    rid, model: process.env.OPENAI_V50_MODEL || "gpt-4o-mini", timeoutMs, textFormat: ACTION_FORMAT,
+    rid, model: process.env.OPENAI_V50_MODEL || "gpt-4o-mini", timeoutMs, textFormat: lineConsent ? LINE_CONSENT_FORMAT : ACTION_FORMAT,
+    ...(lineConsent ? { storeResponse: false } : {}),
     systemPrompt: lookupMiss
       ? SYSTEM + "\n直前の公開FAQ検索に答えはなかった。lookup、fact、wrap は選ばない。用語なら reply で、既出の業務文脈から分かることを説明する。会社固有の事実は作らず、分からない点だけ具体的に確認する。"
-      : SYSTEM,
+      : SYSTEM + (lineConsent ? LINE_CONSENT_PROMPT : ""),
     userPrompt: JSON.stringify({ publicFacts: PUBLIC_FACTS, history, latest: String(userMessage || "").slice(0, 1800) }),
   });
   const action = result?.success ? decode(result.data?.aiRawText) : null;
@@ -119,7 +132,7 @@ async function retryExplanation({ rid, history, userMessage, timeoutMs = 6500 })
 }
 
 let probe = { state: "idle", context: false };
-async function warmV50() {
+async function warmV50({ includeLineSummary = false } = {}) {
   probe = { state: "checking", context: false };
   try {
     const samples = [
@@ -139,10 +152,20 @@ async function warmV50() {
       ], userMessage: "それってどういう意味？",
         check: a => a?.kind === "explain" && /倉庫|拠点/.test(a.text) && /移動|輸送|運ぶ|搬送|運搬/.test(a.text) },
     ];
+    if (includeLineSummary) samples.push({
+      name: "lineSummary", lineConsent: true,
+      history: [
+        { speaker: "利用者", text: "見積書の内容を毎回Excelの請求書に手入力していて、転記の手間を減らしたいです。" },
+        { speaker: "LINE", text: "1件あたりどのくらい時間がかかりますか？" },
+      ],
+      userMessage: "30分です。これで栄一さんに相談を引き継ぎたいです。",
+      check: a => a?.kind === "wrap" && /見積|請求/.test(cleanSummary(a.summary)) &&
+        /転記|入力/.test(cleanSummary(a.summary)),
+    });
     const results = await Promise.all(samples.map(async sample => {
       const input = { ...sample, rid: "v50-startup-probe", timeoutMs: 16000 };
       const first = await askModel(input);
-      if (sample.name === "context" || sample.check(first.action)) {
+      if (sample.name === "context" || sample.lineConsent || sample.check(first.action)) {
         return { name: sample.name, pass: sample.check(first.action), available: Boolean(first.action), issue: first.issue };
       }
       const next = await retryExplanation(input);
@@ -161,8 +184,8 @@ async function warmV50() {
 function v50Status() { return probe; }
 
 async function runV50(params) {
-  const { rid, userMessage, conversationHistory } = params;
-  if (isHandoffConsent(userMessage) && hasFreshOffer(conversationHistory)) {
+  const { rid, userMessage, conversationHistory, lineConsent = false } = params;
+  if (!lineConsent && isHandoffConsent(userMessage) && hasFreshOffer(conversationHistory)) {
     return success({
       replyText: "先ほどの要点をもとに、栄一への引継ぎ受付を進めます。",
       companyId: "takamura_ai",
@@ -171,12 +194,12 @@ async function runV50(params) {
     }, "v50 handoff requested");
   }
   // Existing company-specific answers and stock handling keep their current path.
-  const company = await resolveV40Company({ userMessage, conversationHistory, v40StartedAt: params.v40StartedAt })
+  const company = params.continuedAutomation ? null : await resolveV40Company({ userMessage, conversationHistory, v40StartedAt: params.v40StartedAt })
     .catch(() => null);
   if (company?.resolvedCompanyId && company.resolvedCompanyId !== "takamura_ai") return runV40(params);
 
   const history = makeContext(conversationHistory);
-  const { action } = await askModel({ rid, history, userMessage });
+  const { action } = await askModel({ rid, history, userMessage, lineConsent });
   const send = (replyText, extra = {}) => success({ replyText, isConversationContinuing: history.length > 0, ...extra }, "v50 conversation");
   const explaining = termQuestion(userMessage);
   if (!action) {
@@ -194,6 +217,10 @@ async function runV50(params) {
   }
   if (action.kind === "wrap") {
     const hasPriorUserTurn = history.some(row => row.speaker === "利用者");
+    if (lineConsent) {
+      const summary = hasPriorUserTurn && cleanSummary(action.summary);
+      return send(action.text.trim(), summary ? { lineHandoffSummary: summary } : {});
+    }
     return hasPriorUserTurn && !hasFreshOffer(conversationHistory)
       ? send(action.text.trim() + "\n\n" + OFFER_SUFFIX, { handoffOffer: true })
       : send(action.text.trim());

@@ -28,6 +28,8 @@
 | [ADR-020](ADR-020-v40-common-faq.md) | V40 共通FAQと下書きの分離 | Accepted |
 | [ADR-021](ADR-021-v40-semantic-common-faq.md) | V40 共通FAQのベクトル検索 | Accepted |
 | [ADR-022](ADR-022-v40-rich-menu-content.md) | V40 リッチメニューの内容案内と追質問 | Accepted |
+| [ADR-023](ADR-023-v50-context-first.md) | V50 文脈優先の会話 | Accepted |
+| [ADR-024](ADR-024-v51-line-handoff-consent.md) | V51 同意付きLINE引き継ぎ | Accepted |
 
 ---
 

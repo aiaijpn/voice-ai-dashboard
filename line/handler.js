@@ -25,6 +25,7 @@ const { getCommandState } = require("../services/commandStateService");
 const { noThemeLock } = require("../services/conversationEngine/defaults");
 const { isMenuProgramQuestion } = require("../services/v40/richMenu");
 const lineSender = require("../modules/lineSender");
+const { parseChoice, PREFIX } = require("../services/v51/lineOffer");
 const { handoffService, dashboardCommand } = require("../services/handoffService");
 const { parseOfferSelection, sendOfferReceipt } = require("../services/offerReceiptService");
 const { buildIntakeGuidance, sendIntakeGuidance } = require("../services/intakeGuidanceService");
@@ -158,18 +159,10 @@ const handleEventCore = async (event, ctx = {}) => {
      */
     log(`📤 [${rid}] sending reply`);
 
-    const sendResult = await lineSender.sendReply(
-
-      event.replyToken,
-
-      [
-        {
-          type: "text",
-          text: replyText,
-        },
-      ]
-
-    );
+    const offer = result.data?.lineHandoffSummary &&
+      await ctx.makeOffer?.(result.data.lineHandoffSummary);
+    const messages = [{ type: "text", text: replyText }, ...(offer ? [offer] : [])];
+    const sendResult = await lineSender.sendReply(event.replyToken, messages);
 
     if (!sendResult?.success) {
 
@@ -196,7 +189,17 @@ const handleEventCore = async (event, ctx = {}) => {
 
 async function handleEvent(event, ctx = {}) {
   if (event?.mode === "standby") return;
-  const normal = () => handleEventCore(event, ctx);
+  if (event?.type === "postback" && String(event.postback?.data || "").startsWith(PREFIX)) {
+    const selection = parseChoice(event.postback.data);
+    if (!selection || !ctx.verified || event.source?.type !== "user" || !event.replyToken) return;
+    const messages = await handoffService.answerOffer({
+      ...selection, botId: process.env.BOT_ID || "voice-ai-dashboard", userId: event.source.userId,
+      verified: ctx.verified, eventId: event.webhookEventId,
+    });
+    if (messages) await lineSender.sendReply(event.replyToken, messages);
+    return;
+  }
+  const normal = (makeOffer) => handleEventCore(event, { ...ctx, makeOffer });
   if (event?.type !== "message" || event.message?.type !== "text") return normal();
   const dashboard = dashboardCommand(event.message.text, event.source);
   if (dashboard?.replyText) {
@@ -212,6 +215,7 @@ async function handleEvent(event, ctx = {}) {
     userId: event.source.userId,
     eventId: String(event.webhookEventId || event.message.id || ""),
     eventTime: Number(event.timestamp),
+    verified: ctx.verified === true,
     text: event.message.text,
   };
   const delivery = { replyToken: event.replyToken, markAsReadToken: event.message.markAsReadToken };
@@ -222,7 +226,9 @@ async function handleEvent(event, ctx = {}) {
       const settings = await getCommandState({ botId: input.botId, userId: input.userId });
       if (noThemeLock(settings?.data?.currentEngine)) guidance = "";
     }
-    return handoffService.inbound(input, guidance ? () => sendIntakeGuidance({ ...input, ...delivery }, guidance) : normal);
+    return handoffService.inbound(input, guidance ? () => sendIntakeGuidance({ ...input, ...delivery }, guidance) : normal, {
+      replyWithOffer: guidance ? undefined : normal,
+    });
   }
   const receive = { ...input, ...selection, ...delivery };
   return handoffService.inbound(input, async () => {

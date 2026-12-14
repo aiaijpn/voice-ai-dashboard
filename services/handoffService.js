@@ -3,6 +3,7 @@
 const { randomUUID } = require("node:crypto");
 const repository = require("../repositories/handoffRepository");
 const history = require("./historyService");
+const { cleanSummary, offerMessage, TTL_MS } = require("./v51/lineOffer");
 const { isHandoffConsent } = require("./v50/handoff");
 const { sendOperatorMessage } = require("./operatorSendService");
 const { sendPush } = require("../modules/lineSender");
@@ -24,6 +25,11 @@ function config(env = process.env) {
   }
 }
 
+function lineConsentEnabled(env = process.env) {
+  return env.HANDOFF_V51_ENABLED?.trim().toLowerCase() !== "false" &&
+    (env.APP_ENV?.trim() !== "staging" || env.LINE_PUSH_ENABLED?.trim().toLowerCase() === "true");
+}
+
 function dashboardCommand(text, source) {
   if (!/^[＊*](?:[ \t　]*ダッシュボード)?$/u.test(String(text ?? "").trim())) return null;
   const settings = config();
@@ -36,7 +42,7 @@ function dashboardCommand(text, source) {
 function createHandoffService({
   repo = repository, getHistory = history.getConversationHistory,
   saveHistory = history.saveConversationHistory, push = sendPush,
-  reply = sendOperatorMessage, readConfig = config, now = Date.now,
+  reply = sendOperatorMessage, readConfig = config, consentEnabled = lineConsentEnabled, now = Date.now,
 } = {}) {
   // Render runs one application instance. Serialize state + sends within that instance.
   let chain = Promise.resolve();
@@ -49,7 +55,7 @@ function createHandoffService({
     return repo.update({ ...row, ...changes, updatedAt: now() });
   }
 
-  async function inbound(input, autoReply, { acknowledgeHeld } = {}) {
+  async function inbound(input, autoReply, { acknowledgeHeld, replyWithOffer } = {}) {
     const settings = readConfig();
     const operatorSelf = settings && input.userId === settings.operator;
     if (!settings || !isLineId(input.userId) || !input.eventId || !Number.isFinite(input.eventTime) || input.eventTime <= 0) return autoReply();
@@ -77,7 +83,24 @@ function createHandoffService({
         return;
       }
 
-      const result = await autoReply();
+      const makeOffer = async (value) => {
+        const summary = cleanSummary(value);
+        if (!summary || !input.verified || !consentEnabled() || current?.summary ||
+            related.some((row) => row.state === "forwarded" && row.targetId === current?.id)) return null;
+        try {
+          const time = now();
+          const offered = await repo.add({
+            id: randomUUID(), botId: input.botId, userId: input.userId, state: "offered",
+            openedAt: time, updatedAt: time, eventId: input.eventId, summary,
+          });
+          return offerMessage(offered);
+        } catch {
+          console.error("handoff: LINE consent offer could not be saved");
+          return null;
+        }
+      };
+      const result = await (replyWithOffer && input.verified ? replyWithOffer(makeOffer) : autoReply());
+      if (result?.currentEngine === "v51") return result;
       if (current || result?.companyId !== "takamura_ai" || (operatorSelf && !(isHandoffConsent(input.text) && result.handoffRequested))) return result;
 
       const ticket = await repo.add({
@@ -97,8 +120,72 @@ function createHandoffService({
     });
   }
 
+  async function answerOffer(input) {
+    const settings = readConfig();
+    if (!input.verified || !isLineId(input.userId) || !input.botId || !input.eventId) return null;
+    const message = (text) => [{ type: "text", text }];
+    if (!settings || !consentEnabled()) return message("現在、栄一さんへのLINE送信は利用できません。");
+    const retry = (choice = "yes") => [{
+      type: "text",
+      text: choice === "yes"
+        ? "栄一さんへの送信を確認できませんでした。もう一度「送る」を押すと確認できます。"
+        : "送信を見送る操作を確認できませんでした。もう一度「今は送らない」を押してください。",
+      quickReply: { items: [offerMessage({ id: input.offerId }).quickReply.items[choice === "yes" ? 0 : 1]] },
+    }];
+    return serial(async () => {
+      try {
+        const rows = (await repo.list()).filter((row) => row.botId === input.botId && row.userId === input.userId);
+        const offer = rows.find((row) => row.id === input.offerId);
+        const age = now() - Number(offer?.openedAt);
+        if (!Number.isFinite(age) || age < 0 || age > TTL_MS) {
+          return message("この確認は使えなくなりました。相談を続けて、次のご案内から選んでください。");
+        }
+        if (offer.state === "declined") return message("栄一さんへのLINE送信は見送りました。");
+        if (offer.summary && offer.notification === "sent") return message("相談の要点を栄一さんにLINEで送りました。");
+        const latest = rows.findLast((row) => row.summary || row.state === "declined");
+        if (latest?.id !== offer.id || !offer.summary ||
+            !["offered", "pending", "human", "replied", "forwarded"].includes(offer.state)) {
+          return message("この確認は使えなくなりました。いちばん新しい案内から選んでください。");
+        }
+        if (input.choice === "no") {
+          if (offer.state !== "offered") return message("送信の手続きが始まっているため、取り消せません。");
+          await write(offer, { state: "declined", summary: "" });
+          return message("栄一さんには送りません。ここで相談を続けられます。");
+        }
+        if (input.choice !== "yes") return null;
+
+        let accepted = offer;
+        if (offer.state === "offered") {
+          const current = rows.findLast(active);
+          accepted = await write(offer, {
+            state: current ? "forwarded" : "pending",
+            targetId: current?.id || offer.id,
+            notification: "pending",
+          });
+        }
+
+        const sent = await push(settings.operator, [{
+          type: "text",
+          text: `栄一さんへの相談が届きました。\n\n相談の要点\n${accepted.summary}\n\n履歴・返信はこちら（ダッシュボード）\n${settings.origin}/operator/handoffs/${accepted.targetId}`,
+        }], { retryKey: accepted.id });
+        if (sent?.success) {
+          await write(accepted, { notification: "sent" });
+          return message("相談の要点を栄一さんにLINEで送りました。");
+        }
+        await write(accepted, { notification: "failed" });
+        return retry();
+      } catch {
+        console.error("handoff: LINE consent processing could not be confirmed");
+        return retry(input.choice);
+      }
+    });
+  }
+
+  async function list() {
+    return (await repo.list()).filter(repository.isTicket);
+  }
   async function one(id) {
-    return (await repo.list()).find((row) => row.id === id);
+    return (await list()).find((row) => row.id === id);
   }
   function error(code, message) {
     return { code, message };
@@ -154,7 +241,7 @@ function createHandoffService({
     };
   }
 
-  return { inbound, list: () => repo.list(), detail, action };
+  return { inbound, answerOffer, list, detail, action };
 }
 
 module.exports = { config, dashboardCommand, createHandoffService, handoffService: createHandoffService() };
