@@ -35,6 +35,7 @@ async function callV35Ai(input = {}) {
     model: requestedModel,
     timeoutMs,
     textFormat,
+    storeResponse,
   } = input;
 
   try {
@@ -48,7 +49,8 @@ async function callV35Ai(input = {}) {
      */
     const response = await client.responses.create({
       model,
-      ...(textFormat ? { text: { format: textFormat }, max_output_tokens: 480, store: false } : {}),
+      ...(textFormat ? { text: { format: textFormat } } : {}),
+      ...(textFormat || storeResponse === false ? { max_output_tokens: 480, store: false } : {}),
       input: [
         {
           role: "system",

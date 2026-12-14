@@ -167,7 +167,7 @@ test("the reported LINE terminology conversation stays in context through a FAQ 
   const repair = await send(user, "全く知らない言葉には対応が出来ないか");
   assert.match(repair, /見積もり.*拾い上げ/);
   assert.doesNotMatch(repair, /会社名|テーマ/);
-  assert.match(modelInputs.at(-1).systemPrompt, /直前の公開FAQ検索に答えはなかった/);
+  assert.match(modelInputs.at(-1).systemPrompt, /日本語の業務用語の質問に/);
   assert.equal(state.stock.length, 0);
 });
 
