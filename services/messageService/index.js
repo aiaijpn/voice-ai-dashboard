@@ -162,6 +162,7 @@ const {
 } = require("../commandStateService");
 const { runConversationEngine } = require("../conversationEngine");
 const { noThemeLock } = require("../conversationEngine/defaults");
+const { OFFER_MEMO } = require("../v50/handoff");
 const { richMenuMemo } = require("../v40/richMenu");
 const {
   SWITCH_KIND,
@@ -502,7 +503,8 @@ async function processMessage(context = {}) {
       userId,
       aiReply: replyText,
       sourceType: "ai_reply",
-      ...(engineResult.data?.richMenuTopic ? { operatorMemo: richMenuMemo(engineResult.data.richMenuTopic) } : {}),
+      ...(engineResult.data?.handoffOffer ? { operatorMemo: OFFER_MEMO }
+        : engineResult.data?.richMenuTopic ? { operatorMemo: richMenuMemo(engineResult.data.richMenuTopic) } : {}),
       companyId: finalCompanyId,
     });
 

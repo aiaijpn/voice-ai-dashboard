@@ -70,6 +70,8 @@ function buildProcessMessageSuccessData(input = {}) {
         ? Number(parsed.conversationHistoryCount)
         : null,
 
+    ...(parsed.handoffRequested === true ? { handoffRequested: true } : {}),
+
     // 既存の返却値
     summary: parsed.summary || "",
     category: parsed.category ?? null,

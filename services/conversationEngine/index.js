@@ -43,6 +43,8 @@ function normalizeEngineData(result = {}) {
     matchedCompanyId: result.matchedCompanyId || null,
     currentCompanyId: result.currentCompanyId || null,
     isConversationContinuing: Boolean(result.isConversationContinuing),
+    ...(result.handoffOffer === true ? { handoffOffer: true } : {}),
+    ...(result.handoffRequested === true ? { handoffRequested: true } : {}),
     ...(result.richMenuTopic ? { richMenuTopic: result.richMenuTopic } : {}),
   };
 }

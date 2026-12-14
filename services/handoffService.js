@@ -3,6 +3,7 @@
 const { randomUUID } = require("node:crypto");
 const repository = require("../repositories/handoffRepository");
 const history = require("./historyService");
+const { isHandoffConsent } = require("./v50/handoff");
 const { sendOperatorMessage } = require("./operatorSendService");
 const { sendPush } = require("../modules/lineSender");
 
@@ -50,13 +51,14 @@ function createHandoffService({
 
   async function inbound(input, autoReply, { acknowledgeHeld } = {}) {
     const settings = readConfig();
-    if (!settings || !isLineId(input.userId) || input.userId === settings.operator ||
-        !input.eventId || !Number.isFinite(input.eventTime) || input.eventTime <= 0) return autoReply();
+    const operatorSelf = settings && input.userId === settings.operator;
+    if (!settings || !isLineId(input.userId) || !input.eventId || !Number.isFinite(input.eventTime) || input.eventTime <= 0) return autoReply();
 
     return serial(async () => {
       let rows;
       try { rows = await repo.list(); }
       catch {
+        if (operatorSelf && !isHandoffConsent(input.text)) return autoReply();
         // With no reliable state we cannot know whether a human owns the conversation.
         console.error("handoff: state unavailable; automatic reply skipped");
         return;
@@ -76,7 +78,7 @@ function createHandoffService({
       }
 
       const result = await autoReply();
-      if (current || result?.companyId !== "takamura_ai") return result;
+      if (current || result?.companyId !== "takamura_ai" || (operatorSelf && !(isHandoffConsent(input.text) && result.handoffRequested))) return result;
 
       const ticket = await repo.add({
         id: randomUUID(), botId: input.botId, userId: input.userId, state: "pending",
