@@ -11,7 +11,7 @@ const cases = [
   ["どんな事例がある？", "cases", /問い合わせ受付.*カレンダー/],
   ["AIとの会話をシートに残したい", "tips", /日付・決めたこと・次の一手・期限/],
   ["どの仕事からAIを使えばいい？", "problems", /転記.*週報/],
-  ["お試しって何を頼めるの？", "trial", /3,000円（税込）.*①.*②.*③/],
+  ["お試しって何を頼めるの？", "trial", /5,000円（税込）.*①.*②.*③/],
   ["栄一について詳しく教えて", "about", /株式会社コアファイン.*システムエンジニア/],
   ["どうやって相談すればいい？", "consult", /報告書.*個人情報は不要/],
 ];
@@ -42,7 +42,9 @@ test("the separate substantive answers cover narrower questions with qualificati
     ["お試し2番の内容は？", /解約や変更の操作はご自身/],
     ["お試し3番はどんな内容？", /全社導入は別途/],
     ["お試しの空きはある？", /空きや日程を確約できません/],
-    ["3000円でどこまで？", /範囲を超える作業は別途/],
+    ["5,000円でどこまで？", /5,000円.*範囲を超える作業は別途/],
+    ["5千円でどこまで？", /5,000円.*範囲を超える作業は別途/],
+    ["3000円でどこまで？", /5,000円.*範囲を超える作業は別途/],
     ["相談に会社名は必要？", /会社名を出さず/],
     ["リッチメニューの一覧", /6つの入口/],
   ]) assert.match(resolveRichMenu({ userMessage: question })?.replyText || "", pattern, question);
@@ -69,7 +71,7 @@ test("real message path carries menu context across multiple turns and never set
 
 test("trial asks for scope without switching to ordinary company fees", async () => {
   const result = await runConversationEngine({ currentEngine: "v40", userMessage: "業務自動化のお試しはいくら？" });
-  assert.match(result.data.replyText, /3,000円（税込）/);
+  assert.match(result.data.replyText, /5,000円（税込）/);
   assert.equal(result.data.richMenuTopic, "trial");
 
   const past = [{ sourceType: "ai_reply", operatorMemo: "v40-rich-menu:trial", timestamp: Date.now() }];

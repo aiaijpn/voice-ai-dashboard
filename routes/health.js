@@ -31,6 +31,7 @@ router.get("/healthz", (req, res) => {
     consultationHandoffV50: "summary-consent-v1",
     terminologyV50: "context-explanation-v3",
     richMenuV40: "six-pages-v1",
+    trialPricingRevision: "5000-jpy-v1",
     workAiConsultationV40: "context-v1",
     commonFaqV40: "active-only-v1",
     commonFaqSemanticV40: commonSemanticStatus(),

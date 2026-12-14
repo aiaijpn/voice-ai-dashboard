@@ -89,7 +89,7 @@ test("company, legal intake, concrete automation, and common FAQ remain separate
   pending.push({ kind: "reply", text: "本格導入は9900円です。" });
   assert.doesNotMatch((await ask("お試しはいくら？")).data.replyText, /9900/);
   pending.push({ kind: "fact", id: "trial" });
-  assert.match((await ask("初回の金額は？")).data.replyText, /3,000円（税込）/);
+  assert.match((await ask("初回の金額は？")).data.replyText, /5,000円（税込）/);
 });
 
 test("prior LINE wording is passed for clarification, and stale/privileged rows are excluded", async () => {
