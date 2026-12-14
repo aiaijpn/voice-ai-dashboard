@@ -1,11 +1,24 @@
 "use strict";
 
-const { BASE_URL, MENU, DETAILS } = require("./content");
+const { BASE_URL, MENU, DETAILS, WORK_AI_CONSULT } = require("./content");
 const { normalizeCommonQuestion: key } = require("../commonFaq");
 
 const MEMO_PREFIX = "v40-rich-menu:";
 const MAX_CONTEXT_AGE_MS = 30 * 60 * 1000;
-const TOPICS = new Set(Object.keys(MENU));
+const WORK_AI_TOPIC = "workAiConsult";
+const TOPICS = new Set([...Object.keys(MENU), WORK_AI_TOPIC]);
+// Match whole turns so negations and explicit changes of subject are not claimed.
+const WORK_AI_START = [
+  /^(?:仕事|業務)(?:での|の)?ai活用(?:について|に関して|の)?(?:ご?相談(?:したい|させてください|がある|があります)|教えてほしい)(?:です|んです|のですが)?$/u,
+  /^(?:(?:仕事|業務)(?:で|に)aiを|aiを(?:仕事|業務)(?:で|に))(?:(?:使い|(?:いか|活|生)かし|取り入れ|導入し)たい|(?:使い|(?:いか|活|生)かし|取り入れ)たくてご?相談したい)(?:です|んです|のですが)?$/u,
+];
+const WORK_AI_SERVICES = [
+  /^(?:どんな|どういう)ことが(?:できる|出来る)(?:の|んですか|のですか|ですか)?(?:(?:あるいは|または)?サービス(?:が|は)?(?:ある|ありますか)(?:の)?)?$/u,
+  /^(?:どんな|どういう)サービス(?:が|は|を)?(?:ある|ありますか|提供していますか|頼めますか)(?:の|んですか)?$/u,
+  /^(?:(?:サービス内容|サービスの内容|サービスの種類|サービスの一覧|できること|頼めること)(?:は|を教えて(?:ください)?)?|(?:何|なに)を(?:お願い|依頼)(?:できる|できますか)(?:の)?)$/u,
+];
+const WORK_AI_EFFICIENCY = /^(?:(?:テーマ|目的|やりたいこと)(?:は|が))?(?:(?:仕事|業務|作業)の?)?効率化(?:です|でお願いします|を?したい(?:です)?|について(?:相談したい(?:です)?)?)?$/u;
+const FOLLOW_UP_PREFIX = /^(?:じゃあ|それなら|それでは|では|なら|あと)/u;
 
 const DIRECT = [
   ["cases", /(?:栄一|高村)(?:さん)?の(?:過去の|これまでの)?(?:実績|事例|導入例)/u],
@@ -48,7 +61,7 @@ function previousTopic(history, now = Date.now()) {
 
 function followUp(text, previous) {
   if (!previous) return "";
-  const stripped = text.replace(/^(?:じゃあ|それなら|それでは|では|なら|あと)/u, "");
+  const stripped = text.replace(FOLLOW_UP_PREFIX, "");
   if (!stripped) return "";
   if (previous === "trial") {
     if (/^(?:1番|1つ目|最初|手作業)(?:は|の内容|って|を教えて|とは)?$/u.test(stripped)) return "trialManual";
@@ -62,6 +75,14 @@ function followUp(text, previous) {
   if (/^(?:詳しく|くわしく|もう少し詳しく|もっと詳しく|具体的には|どうやる|どう進める|どう始める|何から始める|何から|それってどうやる|やり方は|申し込み方は|申し込むには)(?:教えて|教えてください)?$/u.test(stripped)) return previous + ":detail";
   if (/^(?:url|リンク|ページ|詳細ページ|どこで読める)(?:は|を|教えて|見せて|を教えて|ください)?$/u.test(stripped)) return previous + ":link";
   return "";
+}
+
+function workAiReply(stage, contextual) {
+  return {
+    replyText: WORK_AI_CONSULT[stage],
+    richMenuTopic: WORK_AI_TOPIC,
+    isConversationContinuing: contextual,
+  };
 }
 
 function buildReply(intent, contextual) {
@@ -84,8 +105,14 @@ function resolveRichMenu({ userMessage, conversationHistory, now } = {}) {
   }
   const direct = directTopic(text);
   if (direct) return buildReply(direct, false);
+  if (WORK_AI_START.some(pattern => pattern.test(text))) return workAiReply("start", false);
   const previous = previousTopic(conversationHistory, now);
-  const next = followUp(text, previous);
+  if (previous === WORK_AI_TOPIC) {
+    const stripped = text.replace(FOLLOW_UP_PREFIX, "");
+    if (WORK_AI_SERVICES.some(pattern => pattern.test(stripped))) return workAiReply("services", true);
+    if (WORK_AI_EFFICIENCY.test(stripped)) return workAiReply("efficiency", true);
+  }
+  const next = followUp(text, previous === WORK_AI_TOPIC ? "consult" : previous);
   return next ? buildReply(next, true) : null;
 }
 

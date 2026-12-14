@@ -25,6 +25,7 @@ router.get("/healthz", (req, res) => {
     conversationV40: "no-theme-lock-v1",
     defaultConversationEngine: DEFAULT_CONVERSATION_ENGINE,
     richMenuV40: "six-pages-v1",
+    workAiConsultationV40: "context-v1",
     commonFaqV40: "active-only-v1",
     commonFaqSemanticV40: commonSemanticStatus(),
     operatorDashboard: "user-history-v1",
