@@ -1,5 +1,7 @@
 "use strict";
 
+const { usesLineConsent } = require("../conversationEngine/defaults");
+
 /**
  * messageService / buildReply
  *
@@ -70,7 +72,7 @@ function buildProcessMessageSuccessData(input = {}) {
         ? Number(parsed.conversationHistoryCount)
         : null,
 
-    ...(parsed.currentEngine === "v51" ? { currentEngine: "v51" } : {}),
+    ...(usesLineConsent(parsed.currentEngine) ? { currentEngine: parsed.currentEngine } : {}),
     ...(parsed.lineHandoffSummary ? { lineHandoffSummary: parsed.lineHandoffSummary } : {}),
     ...(parsed.handoffRequested === true ? { handoffRequested: true } : {}),
 

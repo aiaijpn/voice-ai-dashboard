@@ -3,6 +3,7 @@
 const { randomUUID } = require("node:crypto");
 const repository = require("../repositories/handoffRepository");
 const history = require("./historyService");
+const { usesLineConsent } = require("./conversationEngine/defaults");
 const { cleanSummary, offerMessage, TTL_MS } = require("./v51/lineOffer");
 const { isHandoffConsent } = require("./v50/handoff");
 const { sendOperatorMessage } = require("./operatorSendService");
@@ -100,7 +101,7 @@ function createHandoffService({
         }
       };
       const result = await (replyWithOffer && input.verified ? replyWithOffer(makeOffer) : autoReply());
-      if (result?.currentEngine === "v51") return result;
+      if (usesLineConsent(result?.currentEngine)) return result;
       if (current || result?.companyId !== "takamura_ai" || (operatorSelf && !(isHandoffConsent(input.text) && result.handoffRequested))) return result;
 
       const ticket = await repo.add({
