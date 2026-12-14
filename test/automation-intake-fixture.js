@@ -39,6 +39,9 @@ stub("../services/companyWikiService", {
   getAllCompanyWikiItems: async () => [],
   findCompanyWikiAnswer: async (input) => {
     state.wiki.push(input);
+    if (input.companyId === "kanai_suit" && input.faqKey === "parking") {
+      return { found: true, item: { answer_text: "専用駐車場はありません。" } };
+    }
     if (input.companyId === "ikeda_law" && input.userQuestion === law) {
       return { found: true, item: { answer_text: "法律相談の受付についてご案内します。" } };
     }

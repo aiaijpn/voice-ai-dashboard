@@ -24,7 +24,7 @@ async function runV37({
   userMessage,
   conversationHistory = [],
   forcedTheme = "",
-}) {
+}, { resolve = resolveCompany } = {}) {
   try {
     let companyResult = null;
 
@@ -36,7 +36,7 @@ async function runV37({
         isConversationContinuing: true,
       };
     } else {
-      companyResult = await resolveCompany({
+      companyResult = await resolve({
         rid,
         bot_id,
         userId,

@@ -7,7 +7,7 @@
  *
  * 役割:
  * - 使用する会話エンジンを決定する
- * - v35 / v37 のどちらかを呼ぶ
+ * - v35 / v37 / v40 を呼ぶ
  * - 共通返却契約（serviceResponse）を保証する
  * - 共通 data shape を保証する
  */
@@ -15,6 +15,7 @@
 const { success, fail } = require("../../utils/serviceResponse");
 const { runV35 } = require("../v35");
 const { runV37 } = require("../v37");
+const { runV40 } = require("../v40");
 const {
   classifyConsultationIntake,
   buildConsultationIntakeReply,
@@ -60,7 +61,9 @@ async function runConversationEngine(params = {}) {
       );
     }
 
-    const intake = classifyConsultationIntake(params.userMessage, params.forcedTheme);
+    const intake = classifyConsultationIntake(
+      params.userMessage, engineVersion === "v40" ? "" : params.forcedTheme
+    );
     if (intake) {
       return success(
         normalizeEngineData(buildConsultationIntakeReply(intake)),
@@ -70,7 +73,9 @@ async function runConversationEngine(params = {}) {
 
     let rawResult = null;
 
-    if (engineVersion === "v37" || engineVersion === "v381") {
+    if (engineVersion === "v40") {
+      rawResult = await runV40(params);
+    } else if (engineVersion === "v37" || engineVersion === "v381") {
       rawResult = await runV37(params);
     } else {
       rawResult = await runV35(params);

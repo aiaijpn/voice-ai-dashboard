@@ -223,7 +223,8 @@ async function handleEvent(event, ctx = {}) {
     if (selection.typed && !selection.details) {
       const state = await getCommandState({ botId: input.botId, userId: input.userId });
       // Keep bare numbers reserved while a different numbered menu is awaiting a choice.
-      if (Array.isArray(state?.data?.pendingThemeConfirm?.candidates) &&
+      if (state?.data?.currentEngine !== "v40" &&
+          Array.isArray(state?.data?.pendingThemeConfirm?.candidates) &&
           state.data.pendingThemeConfirm.candidates.length > 0) return normal();
     }
     return sendOfferReceipt(receive);

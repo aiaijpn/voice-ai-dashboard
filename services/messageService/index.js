@@ -252,6 +252,8 @@ async function loadConversationHistory({ bot_id, userId, rid }) {
  * @returns {Promise<{success:boolean,message:string,data:any}>}
  */
 async function processMessage(context = {}) {
+  // Use receipt time for the user event, even if a reply finishes after an engine switch.
+  const receivedAt = Date.now();
   const {
     rid = "no_rid",
     bot_id = "voice-ai-dashboard",
@@ -315,11 +317,12 @@ async function processMessage(context = {}) {
       : { currentEngine: "v35", currentTheme: "", pendingThemeConfirm: null };
 
     const currentEngine = String(commandState.currentEngine || "v35").trim().toLowerCase();
-    let forcedTheme = String(commandState.currentTheme || "").trim();
+    const useV40 = currentEngine === "v40";
+    let forcedTheme = useV40 ? "" : String(commandState.currentTheme || "").trim();
     let engineUserMessage = userMessage;
     const intake = classifyConsultationIntake(userMessage, forcedTheme);
     let skipThemeMatch = Boolean(intake);
-    const pending = commandState.pendingThemeConfirm;
+    const pending = useV40 ? null : commandState.pendingThemeConfirm;
 
     if (currentEngine !== "off" && intake?.action === "confirm-switch") {
       await setPendingThemeConfirm({
@@ -366,7 +369,7 @@ async function processMessage(context = {}) {
       skipThemeMatch = true;
     }
 
-    if (!forcedTheme && !skipThemeMatch) {
+    if (!useV40 && !forcedTheme && !skipThemeMatch) {
       const themeMatchResult = await matchCompanyTheme({ userMessage });
 
       if (
@@ -397,7 +400,7 @@ async function processMessage(context = {}) {
 
     /**
      * 1. 会話エンジン実行
-     * - 実際に v35 / v37 のどちらを呼ぶかは conversationEngine に委譲する
+     * - エンジンの振り分けは conversationEngine に委譲する
      */
     const engineResult = await runConversationEngine({
       rid,
@@ -407,6 +410,7 @@ async function processMessage(context = {}) {
       conversationHistory,
       currentEngine,
       forcedTheme,
+      ...(useV40 ? { v40StartedAt: commandState.v40StartedAt } : {}),
     });
 
     if (!engineResult?.success) {
@@ -485,6 +489,7 @@ async function processMessage(context = {}) {
       botId: bot_id,
       userId,
       userMessage: engineUserMessage,
+      timestamp: receivedAt,
       sourceType: "user_message",
       companyId: finalCompanyId,
     });
