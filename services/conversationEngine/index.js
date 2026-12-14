@@ -17,6 +17,7 @@ const { runV35 } = require("../v35");
 const { runV37 } = require("../v37");
 const { runV40 } = require("../v40");
 const { DEFAULT_CONVERSATION_ENGINE } = require("./defaults");
+const { isMenuProgramQuestion } = require("../v40/richMenu");
 const {
   classifyConsultationIntake,
   buildConsultationIntakeReply,
@@ -41,6 +42,7 @@ function normalizeEngineData(result = {}) {
     matchedCompanyId: result.matchedCompanyId || null,
     currentCompanyId: result.currentCompanyId || null,
     isConversationContinuing: Boolean(result.isConversationContinuing),
+    ...(result.richMenuTopic ? { richMenuTopic: result.richMenuTopic } : {}),
   };
 }
 
@@ -65,7 +67,9 @@ async function runConversationEngine(params = {}) {
     const intake = classifyConsultationIntake(
       params.userMessage, engineVersion === "v40" ? "" : params.forcedTheme
     );
-    if (intake) {
+    const programQuestion = engineVersion === "v40" && intake?.action === "accept" &&
+      intake.companyId === "takamura_ai" && isMenuProgramQuestion(params.userMessage);
+    if (intake && !programQuestion) {
       return success(
         normalizeEngineData(buildConsultationIntakeReply(intake)),
         `consultation intake: ${intake.action}`

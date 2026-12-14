@@ -22,6 +22,7 @@ const { log, error: logError } = require("../utils/logger");
 const { processMessage } = require("../services/messageService/index");
 const { executeCommand } = require("../services/commandService");
 const { getCommandState } = require("../services/commandStateService");
+const { isMenuProgramQuestion } = require("../services/v40/richMenu");
 const lineSender = require("../modules/lineSender");
 const { handoffService, dashboardCommand } = require("../services/handoffService");
 const { parseOfferSelection, sendOfferReceipt } = require("../services/offerReceiptService");
@@ -215,7 +216,11 @@ async function handleEvent(event, ctx = {}) {
   const delivery = { replyToken: event.replyToken, markAsReadToken: event.message.markAsReadToken };
   const selection = parseOfferSelection(input.text);
   if (!selection || !input.userId) {
-    const guidance = input.userId && buildIntakeGuidance(input.text, { restrictedCommand: Boolean(dashboard) });
+    let guidance = input.userId && buildIntakeGuidance(input.text, { restrictedCommand: Boolean(dashboard) });
+    if (guidance && !dashboard && isMenuProgramQuestion(input.text)) {
+      const settings = await getCommandState({ botId: input.botId, userId: input.userId });
+      if (settings?.data?.currentEngine === "v40") guidance = "";
+    }
     return handoffService.inbound(input, guidance ? () => sendIntakeGuidance({ ...input, ...delivery }, guidance) : normal);
   }
   const receive = { ...input, ...selection, ...delivery };

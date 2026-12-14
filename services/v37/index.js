@@ -24,7 +24,7 @@ async function runV37({
   userMessage,
   conversationHistory = [],
   forcedTheme = "",
-}, { resolve = resolveCompany, wikiItems, commonReply = "", semanticReply } = {}) {
+}, { resolve = resolveCompany, wikiItems, menuReply, commonReply = "", semanticReply } = {}) {
   try {
     let companyResult = null;
 
@@ -88,6 +88,9 @@ async function runV37({
 
     // A scoped answer and a known follow-up keep their provider-specific behavior.
     if (!wikiAnswer && !companyResult.isConversationContinuing) {
+      if (menuReply && (!companyResult.resolvedCompanyId || companyResult.resolvedCompanyId === "takamura_ai")) {
+        return success(menuReply, "v40 rich menu");
+      }
       if (commonReply) return success({ replyText: commonReply }, "v40 common faq");
       const semantic = semanticReply ? await semanticReply() : "";
       if (semantic) return success({ replyText: semantic }, "v40 semantic faq");

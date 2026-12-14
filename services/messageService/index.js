@@ -161,6 +161,7 @@ const {
   clearPendingThemeConfirm,
 } = require("../commandStateService");
 const { runConversationEngine } = require("../conversationEngine");
+const { richMenuMemo } = require("../v40/richMenu");
 const {
   SWITCH_KIND,
   classifyConsultationIntake,
@@ -500,6 +501,7 @@ async function processMessage(context = {}) {
       userId,
       aiReply: replyText,
       sourceType: "ai_reply",
+      ...(engineResult.data?.richMenuTopic ? { operatorMemo: richMenuMemo(engineResult.data.richMenuTopic) } : {}),
       companyId: finalCompanyId,
     });
 
