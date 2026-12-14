@@ -2,6 +2,7 @@
 
 const express = require("express");
 const { log } = require("../utils/logger");
+const { commonSemanticStatus } = require("../services/v40/semanticFaqRuntime");
 
 const router = express.Router();
 
@@ -22,6 +23,7 @@ router.get("/healthz", (req, res) => {
     appEnv,
     conversationV40: "no-theme-lock-v1",
     commonFaqV40: "active-only-v1",
+    commonFaqSemanticV40: commonSemanticStatus(),
     operatorDashboard: "user-history-v1",
     operatorNotification: "daily-policy-v2",
     operatorSelfDailyLimit: "unlimited-by-default-v1",

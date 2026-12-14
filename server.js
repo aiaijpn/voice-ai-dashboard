@@ -10,6 +10,7 @@ const express = require("express");
 const operatorProfileRoutes = require("./routes/operatorProfile");
 const basicAuth = require("./middleware/basicAuth");
 const healthRoutes = require("./routes/health");
+const { warmCommonSemantic } = require("./services/v40/semanticFaqRuntime");
 const operatorPanelRoutes = require("./routes/operatorPanel");
 const operatorHistoryRoutes = require("./routes/operatorHistory");
 const { createNotificationApi, createNotificationUi } = require("./routes/operatorNotification");
@@ -144,6 +145,7 @@ if (require.main === module) {
   const PORT = process.env.PORT || 10000;
   app.listen(PORT, () => {
     log(`🟢 Server running on port ${PORT}`);
+    void warmCommonSemantic();
   });
 }
 module.exports = app;

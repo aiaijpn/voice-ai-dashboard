@@ -24,7 +24,7 @@ async function runV37({
   userMessage,
   conversationHistory = [],
   forcedTheme = "",
-}, { resolve = resolveCompany, wikiItems, commonReply = "" } = {}) {
+}, { resolve = resolveCompany, wikiItems, commonReply = "", semanticReply } = {}) {
   try {
     let companyResult = null;
 
@@ -87,8 +87,10 @@ async function runV37({
     }
 
     // A scoped answer and a known follow-up keep their provider-specific behavior.
-    if (!wikiAnswer && commonReply && !companyResult.isConversationContinuing) {
-      return success({ replyText: commonReply }, "v40 common faq");
+    if (!wikiAnswer && !companyResult.isConversationContinuing) {
+      if (commonReply) return success({ replyText: commonReply }, "v40 common faq");
+      const semantic = semanticReply ? await semanticReply() : "";
+      if (semantic) return success({ replyText: semantic }, "v40 semantic faq");
     }
 
     const replyMode = resolveReplyMode({
