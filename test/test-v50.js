@@ -112,4 +112,6 @@ test("startup probe verifies the live model contract without using user history"
   await warmV50();
   assert.deepEqual(v50Status(), { state: "ready", context: true });
   assert.equal(modelInputs[0].rid, "v50-startup-probe");
+  assert.equal(modelInputs[0].textFormat.type, "json_schema");
+  assert.equal(modelInputs[0].textFormat.strict, true);
 });
