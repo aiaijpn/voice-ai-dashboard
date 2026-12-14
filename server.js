@@ -114,7 +114,7 @@ app.post("/webhook", async (req, res) => {
           `➡️  [${rid}] handleEvent start idx=${idx} type=${ev.type} msgType=${ev.message?.type}`
         );
         if (!await consumeConnectionCommand(ev, verified) && !await consumeInviteCommand(ev, verified) && !await consumeCommand(ev, verified)) {
-          await handleEvent(ev, { tone });
+          await handleEvent(ev, { tone, verified });
         }
         log(`✅ [${rid}] handleEvent done  idx=${idx}`);
       })
@@ -148,7 +148,9 @@ if (require.main === module) {
   app.listen(PORT, () => {
     log(`🟢 Server running on port ${PORT}`);
     void warmCommonSemantic();
-    if (DEFAULT_CONVERSATION_ENGINE === "v50") void warmV50();
+    if (["v50", "v51"].includes(DEFAULT_CONVERSATION_ENGINE)) {
+      void warmV50({ includeLineSummary: DEFAULT_CONVERSATION_ENGINE === "v51" });
+    }
   });
 }
 module.exports = app;

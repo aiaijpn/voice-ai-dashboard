@@ -27,6 +27,7 @@ router.get("/healthz", (req, res) => {
     defaultConversationEngine: DEFAULT_CONVERSATION_ENGINE,
     conversationV50: "context-first-v1",
     conversationV50Probe: v50Status(),
+    consultationHandoffV51: "line-summary-opt-in-v1",
     consultationHandoffV50: "summary-consent-v1",
     terminologyV50: "context-explanation-v3",
     richMenuV40: "six-pages-v1",

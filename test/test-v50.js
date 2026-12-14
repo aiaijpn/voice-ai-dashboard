@@ -3,9 +3,8 @@
 const assert = require("node:assert/strict");
 const { beforeEach, test } = require("node:test");
 
-delete process.env.STARTUP_CONVERSATION_ENGINE;
+process.env.STARTUP_CONVERSATION_ENGINE = "v50";
 const { state, exact, law } = require("./automation-intake-fixture");
-delete process.env.STARTUP_CONVERSATION_ENGINE;
 const modelInputs = [];
 const pending = [];
 require.cache[require.resolve("../services/v35/callV35Ai")].exports = {
@@ -39,7 +38,7 @@ async function send(userId, question) {
   return state.line.at(-1).messages[0].text;
 }
 
-test("fresh conversations run V50; V40 rollback and V50 return work through LINE", async () => {
+test("an explicit V50 startup override works; V40 rollback and V50 return work through LINE", async () => {
   const user = "v50-switch-test";
   assert.equal(buildDefaultState().currentEngine, "v50");
   assert.match(await send(user, "＊状態"), /エンジン: V50/);

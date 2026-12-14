@@ -516,6 +516,7 @@ async function processMessage(context = {}) {
         matchedCompanyId: finalMatchedCompanyId,
         companyId: finalCompanyId,
         conversationHistoryCount: conversationHistory.length,
+        currentEngine,
       },
       userId,
       bot_id,

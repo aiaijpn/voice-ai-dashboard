@@ -5,7 +5,7 @@ const { createSheetsClient } = require("./conversationRepository");
 const tab = "human_handoffs";
 const fields = [
   "id", "botId", "userId", "state", "openedAt", "updatedAt",
-  "eventId", "notification", "replyKey", "replyDraft", "history",
+  "eventId", "notification", "replyKey", "replyDraft", "history", "summary", "targetId",
 ];
 let client, setup;
 
@@ -26,14 +26,24 @@ async function ensureTab() {
       spreadsheetId, requestBody: { requests: [{ addSheet: { properties: { title: tab } } }] },
     });
   }
-  const { data } = await client.spreadsheets.values.get({ spreadsheetId, range: `${tab}!A1:K1` });
+  const { data } = await client.spreadsheets.values.get({ spreadsheetId, range: `${tab}!A1:M1` });
   const header = data.values?.[0];
   if (!header?.length) {
     await client.spreadsheets.values.update({
-      spreadsheetId, range: `${tab}!A1:K1`, valueInputOption: "RAW", requestBody: { values: [fields] },
+      spreadsheetId, range: `${tab}!A1:M1`, valueInputOption: "RAW", requestBody: { values: [fields] },
     });
-  } else if (fields.some((k, i) => header[i] !== k)) {
-    throw new Error("Unexpected human_handoffs header");
+  } else {
+    const old = fields.slice(0, 11);
+    const extension = fields.slice(11);
+    if (old.some((key, i) => header[i] !== key) ||
+        extension.some((key, i) => header[11 + i] && header[11 + i] !== key)) {
+      throw new Error("Unexpected human_handoffs header");
+    }
+    if (extension.some((key, i) => header[11 + i] !== key)) {
+      await client.spreadsheets.values.update({
+        spreadsheetId, range: `${tab}!L1:M1`, valueInputOption: "RAW", requestBody: { values: [extension] },
+      });
+    }
   }
 }
 
@@ -44,7 +54,7 @@ async function ready() {
 }
 
 async function readRows({ client, spreadsheetId }) {
-  const { data } = await client.spreadsheets.values.get({ spreadsheetId, range: `${tab}!A2:K` });
+  const { data } = await client.spreadsheets.values.get({ spreadsheetId, range: `${tab}!A2:M` });
   return (data.values || []).flatMap((cells, i) => cells[0] ? [{
     row: i + 2,
     ...Object.fromEntries(fields.map((key, n) => [key, String(cells[n] ?? "")])),
@@ -61,16 +71,16 @@ async function peek() {
     spreadsheetId: deps.spreadsheetId, fields: "sheets(properties(title))",
   });
   if (!data.sheets?.some((s) => s.properties?.title === tab)) return [];
-  return readRows(deps);
+  return (await readRows(deps)).filter(isTicket);
 }
 
 async function add(record) {
   const { client, spreadsheetId } = await ready();
   const { data } = await client.spreadsheets.values.append({
-    spreadsheetId, range: `${tab}!A:K`, valueInputOption: "RAW", insertDataOption: "INSERT_ROWS",
+    spreadsheetId, range: `${tab}!A:M`, valueInputOption: "RAW", insertDataOption: "INSERT_ROWS",
     requestBody: { values: [fields.map((k) => record[k] ?? "")] },
   });
-  const row = Number(data.updates?.updatedRange?.match(/!A(\d+):K\d+$/)?.[1]);
+  const row = Number(data.updates?.updatedRange?.match(/!A(\d+):[A-Z]+\d+$/)?.[1]);
   if (!row) throw new Error("Cannot identify row for new handoff");
   return { ...record, row };
 }
@@ -79,10 +89,12 @@ async function update(record) {
   if (!Number.isInteger(record.row) || record.row < 2) throw new Error("Invalid handoff row");
   const { client, spreadsheetId } = await ready();
   await client.spreadsheets.values.update({
-    spreadsheetId, range: `${tab}!A${record.row}:K${record.row}`, valueInputOption: "RAW",
+    spreadsheetId, range: `${tab}!A${record.row}:M${record.row}`, valueInputOption: "RAW",
     requestBody: { values: [fields.map((k) => record[k] ?? "")] },
   });
   return record;
 }
 
-module.exports = { list, peek, add, update };
+const isTicket = (row) => ["pending", "human", "replied", "closed"].includes(row.state);
+
+module.exports = { list, peek, add, update, isTicket };

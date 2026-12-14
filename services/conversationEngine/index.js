@@ -16,7 +16,7 @@ const { success, fail } = require("../../utils/serviceResponse");
 const { runV35 } = require("../v35");
 const { runV37 } = require("../v37");
 const { runV40 } = require("../v40");
-const { runV50 } = require("../v50");
+const { runV50, makeContext } = require("../v50");
 const { DEFAULT_CONVERSATION_ENGINE, noThemeLock } = require("./defaults");
 const { isMenuProgramQuestion } = require("../v40/richMenu");
 const {
@@ -43,6 +43,7 @@ function normalizeEngineData(result = {}) {
     matchedCompanyId: result.matchedCompanyId || null,
     currentCompanyId: result.currentCompanyId || null,
     isConversationContinuing: Boolean(result.isConversationContinuing),
+    ...(result.lineHandoffSummary ? { lineHandoffSummary: result.lineHandoffSummary } : {}),
     ...(result.handoffOffer === true ? { handoffOffer: true } : {}),
     ...(result.handoffRequested === true ? { handoffRequested: true } : {}),
     ...(result.richMenuTopic ? { richMenuTopic: result.richMenuTopic } : {}),
@@ -67,12 +68,16 @@ async function runConversationEngine(params = {}) {
       );
     }
 
+    const contextFirst = engineVersion === "v50" || engineVersion === "v51";
     const intake = classifyConsultationIntake(
       params.userMessage, noThemeLock(engineVersion) ? "" : params.forcedTheme
     );
     const programQuestion = noThemeLock(engineVersion) && intake?.action === "accept" &&
       intake.companyId === "takamura_ai" && isMenuProgramQuestion(params.userMessage);
-    if (intake && !programQuestion && !(engineVersion === "v50" && intake.action === "clarify")) {
+    const continuedAutomation = engineVersion === "v51" && intake?.action === "accept" &&
+      intake.companyId === "takamura_ai" &&
+      makeContext(params.conversationHistory).some(row => row.speaker === "利用者");
+    if (intake && !programQuestion && !continuedAutomation && !(contextFirst && intake.action === "clarify")) {
       return success(
         normalizeEngineData(buildConsultationIntakeReply(intake)),
         `consultation intake: ${intake.action}`
@@ -81,8 +86,8 @@ async function runConversationEngine(params = {}) {
 
     let rawResult = null;
 
-    if (engineVersion === "v50") {
-      rawResult = await runV50(params);
+    if (contextFirst) {
+      rawResult = await runV50({ ...params, lineConsent: engineVersion === "v51", continuedAutomation });
     } else if (engineVersion === "v40") {
       rawResult = await runV40(params);
     } else if (engineVersion === "v37" || engineVersion === "v381") {
