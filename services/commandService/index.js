@@ -13,6 +13,11 @@ const {
   setCurrentTheme,
 } = require("../commandStateService");
 
+const V40_THEME_DISABLED = "V40ではテーマ固定を使いません。会社名や相談内容をそのまま送ってください。";
+const THEME_COMMANDS = new Set([
+  "show_theme", "show_theme_list", "request_clear_theme", "clear_theme", "lock_current_theme", "set_theme",
+]);
+
 const STATIC_THEME_ALIAS_MAP = {
   "金井": "kanai_suit",
   "スーツ金井": "kanai_suit",
@@ -108,6 +113,9 @@ async function getThemeLabel(companyId = "") {
 
 async function buildStateReply(state = {}) {
   const engine = String(state.currentEngine || "v35").toUpperCase();
+  if (engine === "V40") {
+    return "【現在の状態】\n・エンジン: V40\n・テーマ固定: 無効（会話の流れから判定）";
+  }
   const theme = state.currentTheme
     ? await getThemeLabel(state.currentTheme)
     : "なし";
@@ -119,7 +127,17 @@ async function buildStateReply(state = {}) {
   ].join("\n");
 }
 
-function buildCommandListReply() {
+function buildCommandListReply(currentEngine = "") {
+  if (currentEngine === "v40") {
+    return [
+      "【コマンド一覧】",
+      "・＊コマンド: この一覧を表示",
+      "・＊使い方: 使い方を表示",
+      "・＊状態: 現在の設定を表示",
+      "",
+      buildEngineListReply(),
+    ].join("\n");
+  }
   return [
     "【コマンド一覧】",
     "",
@@ -133,6 +151,7 @@ function buildCommandListReply() {
     "・＊エンジン: エンジン一覧",
     "・＊V37: 安全ガード型エンジン",
     "・＊V381: テーマ固定wiki判定エンジン",
+    "・＊V40: テーマ固定なし・会話の流れで判定",
     "・＊通常: 通常会話へ戻す",
     "",
     "■ テーマ固定",
@@ -146,7 +165,16 @@ function buildCommandListReply() {
   ].join("\n");
 }
 
-function buildUsageReply() {
+function buildUsageReply(currentEngine = "") {
+  if (currentEngine === "v40") {
+    return [
+      "【V40の使い方】",
+      "相談内容をそのまま送ってください。",
+      "続けて聞くときは「駐車場は？」のように質問できます。",
+      "話題を変えるときは会社名や新しい相談内容を送ってください。",
+      "エンジンの確認は「＊状態」です。",
+    ].join("\n");
+  }
   return [
     "【使い方】",
     "",
@@ -204,6 +232,7 @@ function buildEngineListReply() {
     "",
     "・＊V37: 安全ガード型エンジン",
     "・＊V381: テーマ固定wiki判定エンジン",
+    "・＊V40: テーマ固定なし・会話の流れで判定",
     "・＊通常: 通常会話へ戻す",
     "・＊OFF: AI応答停止",
     "",
@@ -250,11 +279,23 @@ async function executeCommand({ botId, userId, text }) {
     );
   }
 
+  let currentEngine = "";
+  if (THEME_COMMANDS.has(command.type) || ["show_command_list", "show_usage"].includes(command.type)) {
+    const result = await getCommandState({ botId, userId });
+    if (!result.success && THEME_COMMANDS.has(command.type)) {
+      return success({ handled: true, replyText: "現在の設定を確認できませんでした。もう一度お試しください。" }, "state unavailable");
+    }
+    currentEngine = result.data?.currentEngine || "";
+    if (currentEngine === "v40" && THEME_COMMANDS.has(command.type)) {
+      return success({ handled: true, replyText: V40_THEME_DISABLED }, "theme commands disabled in v40");
+    }
+  }
+
   if (command.type === "show_command_list") {
     return success(
       {
         handled: true,
-        replyText: buildCommandListReply(),
+        replyText: buildCommandListReply(currentEngine),
       },
       "command list shown"
     );
@@ -264,7 +305,7 @@ async function executeCommand({ botId, userId, text }) {
     return success(
       {
         handled: true,
-        replyText: buildUsageReply(),
+        replyText: buildUsageReply(currentEngine),
       },
       "usage shown"
     );
@@ -323,16 +364,22 @@ async function executeCommand({ botId, userId, text }) {
   }
 
   if (command.type === "set_engine") {
-    await setCurrentEngine({
+    const switched = await setCurrentEngine({
       botId,
       userId,
       engine: command.engine,
     });
 
+    if (!switched.success) {
+      return success({ handled: true, replyText: "エンジンを切り替えられませんでした。もう一度お試しください。" }, "engine switch failed");
+    }
+
     return success(
       {
         handled: true,
-        replyText: `${command.engine.toUpperCase()} に切り替えました。`,
+        replyText: command.engine === "v40"
+          ? "V40 に切り替えました。テーマ固定は使わず、ここからの会話をもとに話題を判断します。"
+          : `${command.engine.toUpperCase()} に切り替えました。`,
       },
       "engine switched"
     );

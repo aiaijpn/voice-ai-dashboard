@@ -23,6 +23,8 @@
 | ADR-015 | 会話履歴管理の単一化（historyStore廃止） | Accepted |
 | ADR-016 | AI入力構築責務整理（promptBuilderの明確化） | Proposed |
 | ADR-017 | Version1バックアップリポジトリ作成とブランチ運用 | Accepted |
+| [ADR-018](ADR-018-development-branch-and-render-separation.md) | 開発ブランチとRender本番の分離 | Accepted |
+| [ADR-019](ADR-019-v40-conversation-without-theme-lock.md) | V40 テーマ固定なしの会話継続 | Accepted |
 
 ---
 

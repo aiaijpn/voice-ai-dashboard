@@ -36,11 +36,13 @@ async function setCurrentEngine({ botId, userId, engine }) {
     return fail("setCurrentEngine: botId, userId, engine are required");
   }
 
+  const currentEngine = String(engine).trim().toLowerCase();
   return commandStateRepository.saveState({
     botId,
     userId,
     patch: {
-      currentEngine: String(engine).trim().toLowerCase(),
+      currentEngine,
+      v40StartedAt: currentEngine === "v40" ? Date.now() : null,
     },
   });
 }
