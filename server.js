@@ -11,7 +11,7 @@ const operatorProfileRoutes = require("./routes/operatorProfile");
 const basicAuth = require("./middleware/basicAuth");
 const healthRoutes = require("./routes/health");
 const { warmV50 } = require("./services/v50");
-const { DEFAULT_CONVERSATION_ENGINE } = require("./services/conversationEngine/defaults");
+const { DEFAULT_CONVERSATION_ENGINE, usesLineConsent } = require("./services/conversationEngine/defaults");
 const { warmCommonSemantic } = require("./services/v40/semanticFaqRuntime");
 const operatorPanelRoutes = require("./routes/operatorPanel");
 const operatorHistoryRoutes = require("./routes/operatorHistory");
@@ -20,9 +20,12 @@ const { createInviteUi, consumeInviteCommand, consumeConnectionCommand, monitorD
 const { consumeCommand } = require("./notifications/operatorTest");
 const handoffRoutes = require("./routes/handoffs");
 const { createMonitorMcp } = require("./routes/monitorMcp");
+const { handoffService } = require("./services/handoffService");
+const { createLineIngress } = require("./middleware/lineIngress");
 const { validLineSignature } = require("./middleware/lineWebhookSignature");
 
 const app = express();
+const lineIngress = createLineIngress();
 const APP_ENV = String(process.env.APP_ENV || "production").trim() || "production";
 
 app.use("/api/operator", basicAuth, require("./middleware/operatorOrigin"), operatorProfileRoutes);
@@ -36,6 +39,7 @@ log("🔧 APP_ENV:", APP_ENV);
 // 環境変数の存在チェック（値は出さない）
 const requiredEnv = [
   "CHANNEL_ACCESS_TOKEN",
+  "LINE_CHANNEL_SECRET",
   "OPENAI_API_KEY",
   "OPENAI_MODEL",
   "SPREADSHEET_ID",
@@ -79,7 +83,7 @@ app.use("/operator", basicAuth, operatorPanelRoutes);
 app.post("/webhook", async (req, res) => {
   const secret = process.env.LINE_CHANNEL_SECRET?.trim();
   const verified = !!secret && validLineSignature(secret, req.rawLineBody, req.get("x-line-signature"));
-  if (secret && !verified) {
+  if (!verified) {
     return res.sendStatus(401);
   }
   const rid = Math.random().toString(16).slice(2, 8);
@@ -96,7 +100,8 @@ app.post("/webhook", async (req, res) => {
     );
     log(`📦 [${rid}] body keys=`, Object.keys(req.body || {}));
 
-    const events = req.body?.events || [];
+    const events = req.body?.events;
+    if (!Array.isArray(events)) return res.sendStatus(400);
     log(`📨 [${rid}] events length=${events.length}`);
 
     res.status(200).send("OK");
@@ -108,8 +113,10 @@ app.post("/webhook", async (req, res) => {
 
     const tone = globalThis.OPERATOR_AI_TONE || "polite";
 
+    const accepted = events.filter(lineIngress.admit);
+    if (accepted.length < events.length) log(`[${rid}] LINE events skipped=${events.length - accepted.length}`);
     const results = await Promise.allSettled(
-      events.map(async (ev, idx) => {
+      accepted.map(async (ev, idx) => {
         log(
           `➡️  [${rid}] handleEvent start idx=${idx} type=${ev.type} msgType=${ev.message?.type}`
         );
@@ -117,7 +124,7 @@ app.post("/webhook", async (req, res) => {
           await handleEvent(ev, { tone, verified });
         }
         log(`✅ [${rid}] handleEvent done  idx=${idx}`);
-      })
+      }).map(work => work.finally(lineIngress.finish))
     );
 
     const okCount = results.filter((r) => r.status === "fulfilled").length;
@@ -148,8 +155,9 @@ if (require.main === module) {
   app.listen(PORT, () => {
     log(`🟢 Server running on port ${PORT}`);
     void warmCommonSemantic();
-    if (["v50", "v51"].includes(DEFAULT_CONVERSATION_ENGINE)) {
-      void warmV50({ includeLineSummary: DEFAULT_CONVERSATION_ENGINE === "v51" });
+    setInterval(() => { void handoffService.flushQueuedNotifications(); }, 60_000).unref();
+    if (DEFAULT_CONVERSATION_ENGINE === "v50" || usesLineConsent(DEFAULT_CONVERSATION_ENGINE)) {
+      void warmV50({ includeLineSummary: usesLineConsent(DEFAULT_CONVERSATION_ENGINE) });
     }
   });
 }

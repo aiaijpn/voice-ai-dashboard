@@ -4,7 +4,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createHmac } = require("node:crypto");
 const { state } = require("./automation-intake-fixture");
-delete process.env.STARTUP_CONVERSATION_ENGINE;
+process.env.STARTUP_CONVERSATION_ENGINE = "v51";
 const answers = [];
 const modelCalls = [];
 require.cache[require.resolve("../services/v35/callV35Ai")].exports = {

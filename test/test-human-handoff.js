@@ -517,6 +517,12 @@ test("typed number still selects the existing numbered company menu when one is 
   const original = handoffService.inbound;
   handoffService.inbound = f.create().inbound;
   t.after(() => { handoffService.inbound = original; });
+  const previousOperator = process.env.HANDOFF_OPERATOR_LINE_ID;
+  process.env.HANDOFF_OPERATOR_LINE_ID = other;
+  t.after(() => {
+    if (previousOperator === undefined) delete process.env.HANDOFF_OPERATOR_LINE_ID;
+    else process.env.HANDOFF_OPERATOR_LINE_ID = previousOperator;
+  });
   state.line.length = 0;
   state.saved.length = 0;
   const botId = process.env.BOT_ID || "voice-ai-dashboard";
@@ -527,7 +533,7 @@ test("typed number still selects the existing numbered company menu when one is 
   await handleEvent({
     type: "message", replyToken: "legacy-menu", webhookEventId: "legacy-menu", timestamp: 100,
     source: { type: "user", userId: other }, message: { type: "text", text: "１" },
-  });
+  }, { verified: true });
   assert.match(state.line.at(-1).messages[0].text, /池田法律相談.*固定しました/);
   assert.equal((await getCommandState({ botId, userId: other })).data.currentTheme, "ikeda_law");
   assert.equal(f.pushes.length, 0);

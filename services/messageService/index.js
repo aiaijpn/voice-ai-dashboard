@@ -263,6 +263,7 @@ async function processMessage(context = {}) {
     bot_id = "voice-ai-dashboard",
     userId = "",
     text = "",
+    allowEngineSwitch = true,
   } = context;
 
   try {
@@ -320,7 +321,9 @@ async function processMessage(context = {}) {
       ? commandStateResult.data
       : buildDefaultState();
 
-    const currentEngine = String(commandState.currentEngine || buildDefaultState().currentEngine).trim().toLowerCase();
+    const currentEngine = String(
+      (allowEngineSwitch && commandState.currentEngine) || buildDefaultState().currentEngine
+    ).trim().toLowerCase();
     const useNoThemeLock = noThemeLock(currentEngine);
     let forcedTheme = useNoThemeLock ? "" : String(commandState.currentTheme || "").trim();
     let engineUserMessage = userMessage;
