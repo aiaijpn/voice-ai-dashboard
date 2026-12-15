@@ -155,6 +155,7 @@ function buildCommandListReply(currentEngine = "") {
     "・＊V40: テーマ固定なし・会話の流れで判定",
     "・＊V50: AIが直前の文脈から会話を組み立てる",
     "・＊V51: 相談の要点を確認して栄一さんへLINEで送る",
+    "・＊V53: 業務改善相談とLINE受信保護",
     "・＊V52: 業務改善との関係が不明なら聞き取る",
     "・＊通常: 従来のV35へ切替",
     "",
@@ -239,6 +240,7 @@ function buildEngineListReply() {
     "・＊V40: テーマ固定なし・会話の流れで判定",
     "・＊V50: AIが直前の文脈から会話を組み立てる",
     "・＊V51: 相談の要点を確認して栄一さんへLINEで送る",
+    "・＊V53: 業務改善相談とLINE受信保護",
     "・＊V52: 業務改善との関係が不明なら聞き取る",
     "・＊通常: 従来のV35へ切替",
     "・＊OFF: AI応答停止",
@@ -274,7 +276,7 @@ async function resolveThemeNameToCompanyId(themeName = "") {
   return normalizeCompanyId(STATIC_THEME_ALIAS_MAP[safeThemeName] || "");
 }
 
-async function executeCommand({ botId, userId, text }) {
+async function executeCommand({ botId, userId, text, allowEngineSwitch = true }) {
   const command = parseCommand(text);
 
   if (!command) {
@@ -292,7 +294,7 @@ async function executeCommand({ botId, userId, text }) {
     if (!result.success && THEME_COMMANDS.has(command.type)) {
       return success({ handled: true, replyText: "現在の設定を確認できませんでした。もう一度お試しください。" }, "state unavailable");
     }
-    currentEngine = result.data?.currentEngine || "";
+    currentEngine = allowEngineSwitch ? result.data?.currentEngine || "" : DEFAULT_CONVERSATION_ENGINE;
     if (noThemeLock(currentEngine) && THEME_COMMANDS.has(command.type)) {
       return success({ handled: true, replyText: V40_THEME_DISABLED }, "theme commands disabled");
     }
@@ -328,7 +330,9 @@ async function executeCommand({ botId, userId, text }) {
     return success(
       {
         handled: true,
-        replyText: await buildStateReply(stateResult.data),
+        replyText: await buildStateReply(allowEngineSwitch ? stateResult.data : {
+          ...stateResult.data, currentEngine: DEFAULT_CONVERSATION_ENGINE, currentTheme: "",
+        }),
       },
       "state shown"
     );
@@ -371,6 +375,9 @@ async function executeCommand({ botId, userId, text }) {
   }
 
   if (command.type === "set_engine") {
+    if (!allowEngineSwitch) {
+      return success({ handled: true, replyText: "会話モードの切替は管理者のみ利用できます。" }, "engine switch restricted");
+    }
     const switched = await setCurrentEngine({
       botId,
       userId,

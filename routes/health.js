@@ -25,6 +25,7 @@ router.get("/healthz", (req, res) => {
     appEnv,
     conversationV40: "no-theme-lock-v1",
     defaultConversationEngine: DEFAULT_CONVERSATION_ENGINE,
+    conversationV53: "signed-limited-line-intake-v1",
     conversationV52: "work-scope-v1",
     conversationV50: "context-first-v1",
     conversationV50Probe: v50Status(),

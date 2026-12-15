@@ -4,6 +4,8 @@ const assert = require("node:assert/strict");
 const { beforeEach, test } = require("node:test");
 
 process.env.STARTUP_CONVERSATION_ENGINE = "v50";
+const operator = "U" + "f".repeat(32);
+process.env.HANDOFF_OPERATOR_LINE_ID = operator;
 const { state, exact, law } = require("./automation-intake-fixture");
 const modelInputs = [];
 const pending = [];
@@ -31,7 +33,7 @@ beforeEach(() => {
 async function send(userId, question) {
   const id = "v50-webhook-" + ++turnCount;
   await handleEvent({ type: "message", replyToken: id, webhookEventId: id, timestamp: Date.now(),
-    source: { type: "user", userId }, message: { type: "text", text: question } });
+    source: { type: "user", userId }, message: { type: "text", text: question } }, { verified: true });
   assert.equal(state.line.at(-1)?.token, id);
   state.history = state.saved.filter(row => row.userId === userId)
     .map(row => ({ ...row, timestamp: row.timestamp || Date.now() }));
@@ -39,7 +41,7 @@ async function send(userId, question) {
 }
 
 test("an explicit V50 startup override works; V40 rollback and V50 return work through LINE", async () => {
-  const user = "v50-switch-test";
+  const user = operator;
   assert.equal(buildDefaultState().currentEngine, "v50");
   assert.match(await send(user, "＊状態"), /エンジン: V50/);
   assert.match(await send(user, "＊V40"), /V40 に切り替え/);

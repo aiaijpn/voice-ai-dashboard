@@ -137,8 +137,14 @@ test("consultation routing ignores legacy locks at both engine and message entry
   assert.equal(state.wiki.length, 0);
 });
 
-test("LINE webhook selects V40 and does not reserve offer numbers for an old theme menu", async () => {
-  const user = "v40-line";
+test("LINE webhook selects V40 for the operator and releases old menu numbers", async t => {
+  const user = "U" + "f".repeat(32);
+  const previous = process.env.HANDOFF_OPERATOR_LINE_ID;
+  process.env.HANDOFF_OPERATOR_LINE_ID = user;
+  t.after(() => {
+    if (previous === undefined) delete process.env.HANDOFF_OPERATOR_LINE_ID;
+    else process.env.HANDOFF_OPERATOR_LINE_ID = previous;
+  });
   await setPendingThemeConfirm({ botId, userId: user, pendingThemeConfirm: { candidates: [{ companyId: "kanai_suit" }] } });
   async function incoming(text, id) {
     await handleEvent({
@@ -148,7 +154,7 @@ test("LINE webhook selects V40 and does not reserve offer numbers for an old the
       source: { type: "user", userId: user },
       message: { type: "text", text, id },
       replyToken: id,
-    });
+    }, { verified: true });
     return state.line.at(-1)?.messages[0]?.text;
   }
   assert.match(await incoming("＊V40", "evt-v40-select"), /V40 に切り替え/);

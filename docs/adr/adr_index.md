@@ -31,6 +31,7 @@
 | [ADR-023](ADR-023-v50-context-first.md) | V50 文脈優先の会話 | Accepted |
 | [ADR-024](ADR-024-v51-line-handoff-consent.md) | V51 同意付きLINE引き継ぎ | Accepted |
 | [ADR-025](ADR-025-v52-work-scope.md) | V52 業務改善との関連確認 | Accepted |
+| [ADR-026](ADR-026-v53-line-guards.md) | V53 LINE受信と引き継ぎ通知の保護 | Accepted |
 
 ---
 

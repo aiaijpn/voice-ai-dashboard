@@ -17,7 +17,7 @@ const { runV35 } = require("../v35");
 const { runV37 } = require("../v37");
 const { runV40 } = require("../v40");
 const { runV50, makeContext } = require("../v50");
-const { DEFAULT_CONVERSATION_ENGINE, noThemeLock, usesLineConsent } = require("./defaults");
+const { DEFAULT_CONVERSATION_ENGINE, noThemeLock, usesLineConsent, usesWorkScope } = require("./defaults");
 const { checkWorkScope } = require("../v52/workScope");
 const { isMenuProgramQuestion } = require("../v40/richMenu");
 const {
@@ -69,7 +69,7 @@ async function runConversationEngine(params = {}) {
       );
     }
 
-    const workScope = engineVersion === "v52";
+    const workScope = usesWorkScope(engineVersion);
     const lineConsent = usesLineConsent(engineVersion);
     const contextFirst = engineVersion === "v50" || lineConsent;
     if (workScope) {

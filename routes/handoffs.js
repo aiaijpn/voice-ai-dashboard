@@ -4,7 +4,8 @@ const express = require("express");
 const { config, handoffService } = require("../services/handoffService");
 
 const labels = { pending: "未対応", human: "引き継ぎ中", replied: "返信済み", closed: "引き継ぎ終了・AI再開" };
-const notice = { pending: "未確認", sent: "送信済み", failed: "送信失敗" };
+const notice = { pending: "未確認", sent: "送信済み", failed: "送信失敗", queued: "まとめ通知待ち", batched: "まとめ通知済み" };
+const noticeLabel = status => status?.startsWith("batch:") ? "まとめ通知処理中" : notice[status];
 const { esc: escape, frame: dashboard, pill, clock, conversation } = require("../views/operator");
 const base = "/operator/handoffs";
 const validId = (id) => /^[a-f0-9-]{36}$/i.test(id);
@@ -32,7 +33,7 @@ function createHandoffRouter(service = handoffService, readConfig = config) {
       const rows = (await service.list()).slice().reverse();
       res.send(frame("高村の業務自動化相談", rows.length ? `<ul>${rows.map((r) =>
         `<li><a href="${base}/${encodeURIComponent(r.id)}">${escape(clock(r.openedAt))} の相談</a>
-        — ${pill(labels[r.state])}（通知 ${escape(notice[r.notification])}）</li>`
+        — ${pill(labels[r.state])}（通知 ${escape(noticeLabel(r.notification))}）</li>`
       ).join("")}</ul>` : "<p>相談はまだありません。</p>"));
     } catch (err) { next(err); }
   });
@@ -42,7 +43,7 @@ function createHandoffRouter(service = handoffService, readConfig = config) {
       if (!validId(req.params.id)) return res.sendStatus(404);
       const detail = await service.detail(req.params.id);
       if (!detail) return res.sendStatus(404);
-      const { row, items } = detail;
+      const { row, items, summary } = detail;
       const url = `${base}/${encodeURIComponent(row.id)}`;
       const actions = {
         pending: `<form method="post" action="${url}/claim"><button>引き継ぐ（この相手のAI返信を止める）</button></form>`,
@@ -58,9 +59,9 @@ function createHandoffRouter(service = handoffService, readConfig = config) {
       res.send(frame("相談内容", `<p><a href="${base}">相談一覧</a></p>
         <p><a class="btn" href="/operator/messages?handoff=${encodeURIComponent(row.id)}#address-book">この人を宛先帳に登録</a></p>
         ${row.state !== "human" ? `<p><a class="btn" href="/operator/messages?handoff=${encodeURIComponent(row.id)}">この人に返信（個別送信）</a></p>` : ""}
-        <p><strong>${escape(labels[row.state])}</strong>（通知 ${escape(notice[row.notification])}）</p>
+        <p><strong>${escape(labels[row.state])}</strong>（通知 ${escape(noticeLabel(row.notification))}）</p>
         ${row.history === "failed" ? "<p>LINE送信は受理されましたが、手動返信履歴の保存に失敗しました。再送しないでください。</p>" : ""}
-        ${conversation(items)}${actions[row.state] || ""}`));
+        ${summary ? `<p><strong>相談の要点</strong><br>${escape(summary)}</p>` : ""}${conversation(items)}${actions[row.state] || ""}`));
     } catch (err) { next(err); }
   });
 

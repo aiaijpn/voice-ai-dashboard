@@ -4,7 +4,9 @@ const assert = require("node:assert/strict");
 const { beforeEach, test } = require("node:test");
 
 const { state, exact, law } = require("./automation-intake-fixture");
-delete process.env.STARTUP_CONVERSATION_ENGINE;
+process.env.STARTUP_CONVERSATION_ENGINE = "v52";
+const operator = "U" + "f".repeat(32);
+process.env.HANDOFF_OPERATOR_LINE_ID = operator;
 delete process.env.CONVERSATION_ENGINE_VERSION;
 
 const calls = [], outputs = [];
@@ -37,7 +39,7 @@ beforeEach(() => {
 async function send(text) {
   const id = "v52-" + ++nextId;
   await handleEvent({ type: "message", replyToken: id, webhookEventId: id, timestamp: Date.now(),
-    source: { type: "user", userId: "v52-test-user" }, message: { type: "text", text } });
+    source: { type: "user", userId: operator }, message: { type: "text", text } }, { verified: true });
   assert.equal(state.line.at(-1)?.token, id);
   state.history = state.saved.map(row => ({ ...row, text: row.userMessage || row.aiReply, timestamp: row.timestamp || Date.now() }));
   return state.line.at(-1).messages[0].text;

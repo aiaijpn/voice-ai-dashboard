@@ -8,10 +8,12 @@ const { cleanSummary, offerMessage, TTL_MS } = require("./v51/lineOffer");
 const { isHandoffConsent } = require("./v50/handoff");
 const { sendOperatorMessage } = require("./operatorSendService");
 const { sendPush } = require("../modules/lineSender");
+const { createWindowBudget } = require("../utils/windowBudget");
 
 const isLineId = (id) => /^U[a-f0-9]{32}$/i.test(id || "");
 const active = (row) => ["pending", "human", "replied"].includes(row.state);
 const held = (row) => ["human", "replied"].includes(row.state);
+const notificationQueued = status => status === "queued" || status?.startsWith("batch:");
 
 function config(env = process.env) {
   if (String(env.HANDOFF_ENABLED).toLowerCase() !== "true") return null;
@@ -44,6 +46,7 @@ function createHandoffService({
   repo = repository, getHistory = history.getConversationHistory,
   saveHistory = history.saveConversationHistory, push = sendPush,
   reply = sendOperatorMessage, readConfig = config, consentEnabled = lineConsentEnabled, now = Date.now,
+  notificationBudget = createWindowBudget({ windowMs: 600_000, perKey: 2, total: 10, now }),
 } = {}) {
   // Render runs one application instance. Serialize state + sends within that instance.
   let chain = Promise.resolve();
@@ -104,10 +107,13 @@ function createHandoffService({
       if (usesLineConsent(result?.currentEngine)) return result;
       if (current || result?.companyId !== "takamura_ai" || (operatorSelf && !(isHandoffConsent(input.text) && result.handoffRequested))) return result;
 
+      const sendNow = !related.some(row => notificationQueued(row.notification)) &&
+        notificationBudget.take([input.userId], 1);
       const ticket = await repo.add({
         id: randomUUID(), botId: input.botId, userId: input.userId, state: "pending",
-        openedAt: now(), updatedAt: now(), eventId: input.eventId, notification: "pending",
+        openedAt: now(), updatedAt: now(), eventId: input.eventId, notification: sendNow ? "pending" : "queued",
       });
+      if (!sendNow) return result;
       try {
         const sent = await push(settings.operator, [{
           type: "text",
@@ -142,6 +148,9 @@ function createHandoffService({
           return message("この確認は使えなくなりました。相談を続けて、次のご案内から選んでください。");
         }
         if (offer.state === "declined") return message("栄一さんへのLINE送信は見送りました。");
+        if (offer.summary && (notificationQueued(offer.notification) || offer.notification === "batched")) {
+          return message("相談を受け付けました。栄一さんには相談一覧をまとめて案内します。");
+        }
         if (offer.summary && offer.notification === "sent") return message("相談の要点を栄一さんにLINEで送りました。");
         const latest = rows.findLast((row) => row.summary || row.state === "declined");
         if (latest?.id !== offer.id || !offer.summary ||
@@ -155,16 +164,23 @@ function createHandoffService({
         }
         if (input.choice !== "yes") return null;
 
+        const sendNow = !rows.some(row => notificationQueued(row.notification)) &&
+          notificationBudget.take([offer.userId], 1);
         let accepted = offer;
         if (offer.state === "offered") {
           const current = rows.findLast(active);
           accepted = await write(offer, {
             state: current ? "forwarded" : "pending",
             targetId: current?.id || offer.id,
-            notification: "pending",
+            notification: sendNow ? "pending" : "queued",
           });
         }
 
+        if (!sendNow) {
+          // A previous attempt may already have been accepted by LINE. Keep its retry key.
+          if (offer.state !== "offered") return retry();
+          return message("相談を受け付けました。栄一さんには相談一覧をまとめて案内します。");
+        }
         const sent = await push(settings.operator, [{
           type: "text",
           text: `栄一さんへの相談が届きました。\n\n相談の要点\n${accepted.summary}\n\n履歴・返信はこちら（ダッシュボード）\n${settings.origin}/operator/handoffs/${accepted.targetId}`,
@@ -182,11 +198,54 @@ function createHandoffService({
     });
   }
 
+  // Keep batch membership and its LINE retry key together in Sheets.
+  // A retry after a restart therefore uses the same payload and key.
+  let flushRunning = false;
+  async function flushQueuedNotifications() {
+    const settings = readConfig();
+    if (flushRunning || !settings || !consentEnabled()) return;
+    flushRunning = true;
+    try {
+      await serial(async () => {
+        const rows = await repo.list();
+        const previous = rows.find(row => row.notification?.startsWith("batch:"));
+        const queued = previous
+          ? rows.filter(row => row.notification === previous.notification)
+          : rows.filter(row => row.notification === "queued").slice(0, 25);
+        if (!queued.length || !notificationBudget.take(queued.map(row => row.userId))) return;
+
+        const batch = previous?.notification || `batch:${now()}:${randomUUID()}`;
+        const [, startedAt, retryKey] = batch.split(":");
+        if (previous && now() - startedAt >= 23 * 60 * 60_000) {
+          await repo.updateMany(queued.map(row => ({ ...row, notification: "failed" })));
+          return;
+        }
+        if (!previous) {
+          await repo.updateMany(queued.map(row => ({ ...row, notification: batch })));
+        }
+        const sent = await push(settings.operator, [{
+          type: "text",
+          text: `LINE相談 ${queued.length}件をまとめてお知らせします。\n相談一覧\n${settings.origin}/operator/handoffs`,
+        }], { retryKey });
+        if (sent?.success) {
+          await repo.updateMany(queued.map(row => ({ ...row, notification: "batched" })));
+        }
+      });
+    } catch {
+      console.error("handoff: queued notification could not be confirmed");
+    } finally {
+      flushRunning = false;
+    }
+  }
+
   async function list() {
-    return (await repo.list()).filter(repository.isTicket);
+    const rows = await repo.list();
+    const forwarded = new Map(rows.filter(row => row.state === "forwarded").map(row => [row.targetId, row.notification]));
+    return rows.filter(repository.isTicket).map(row => forwarded.has(row.id)
+      ? { ...row, notification: forwarded.get(row.id) } : row);
   }
   async function one(id) {
-    return (await list()).find((row) => row.id === id);
+    return (await repo.list()).find(row => row.id === id && repository.isTicket(row));
   }
   function error(code, message) {
     return { code, message };
@@ -232,17 +291,20 @@ function createHandoffService({
   }
 
   async function detail(id) {
-    const row = await one(id);
+    const rows = await repo.list();
+    const row = rows.find(item => item.id === id && repository.isTicket(item));
     if (!row) return null;
+    const forwarded = rows.findLast(item => item.state === "forwarded" && item.targetId === row.id);
     const result = await getHistory({ botId: row.botId, userId: row.userId, limit: 40 });
     if (!result?.success) throw new Error("Handoff conversation could not be read");
     return {
-      row,
+      row: forwarded ? { ...row, notification: forwarded.notification } : row,
+      summary: forwarded?.summary || row.summary || "",
       items: (result.data?.items || []).filter((item) => ["user_message", "ai_reply", "admin_message"].includes(item.sourceType)),
     };
   }
 
-  return { inbound, answerOffer, list, detail, action };
+  return { inbound, answerOffer, flushQueuedNotifications, list, detail, action };
 }
 
 module.exports = { config, dashboardCommand, createHandoffService, handoffService: createHandoffService() };

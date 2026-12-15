@@ -22,7 +22,8 @@ const { log, error: logError } = require("../utils/logger");
 const { processMessage } = require("../services/messageService/index");
 const { executeCommand } = require("../services/commandService");
 const { getCommandState } = require("../services/commandStateService");
-const { noThemeLock } = require("../services/conversationEngine/defaults");
+const { isLineOperator } = require("./operator");
+const { DEFAULT_CONVERSATION_ENGINE, noThemeLock } = require("../services/conversationEngine/defaults");
 const { isMenuProgramQuestion } = require("../services/v40/richMenu");
 const lineSender = require("../modules/lineSender");
 const { parseChoice, PREFIX } = require("../services/v51/lineOffer");
@@ -88,7 +89,9 @@ const handleEventCore = async (event, ctx = {}) => {
      * コマンド処理
      * ユーザー入力がコマンドかどうか先に判定
      */
+    const allowEngineSwitch = isLineOperator(event, ctx.verified);
     const commandResult = await executeCommand({
+      allowEngineSwitch,
       botId: bot_id,
       userId,
       text: userText,
@@ -123,6 +126,7 @@ const handleEventCore = async (event, ctx = {}) => {
      * 履歴処理は service 層で実行
      */
     const result = await processMessage({
+      allowEngineSwitch,
 
       rid,
       bot_id,
@@ -223,8 +227,9 @@ async function handleEvent(event, ctx = {}) {
   if (!selection || !input.userId) {
     let guidance = input.userId && buildIntakeGuidance(input.text, { restrictedCommand: Boolean(dashboard) });
     if (guidance && !dashboard && isMenuProgramQuestion(input.text)) {
-      const settings = await getCommandState({ botId: input.botId, userId: input.userId });
-      if (noThemeLock(settings?.data?.currentEngine)) guidance = "";
+      const settings = isLineOperator(event, ctx.verified) && await getCommandState({ botId: input.botId, userId: input.userId });
+      const engine = settings?.data?.currentEngine || DEFAULT_CONVERSATION_ENGINE;
+      if (noThemeLock(engine)) guidance = "";
     }
     return handoffService.inbound(input, guidance ? () => sendIntakeGuidance({ ...input, ...delivery }, guidance) : normal, {
       replyWithOffer: guidance ? undefined : normal,
@@ -235,7 +240,8 @@ async function handleEvent(event, ctx = {}) {
     if (selection.typed && !selection.details) {
       const state = await getCommandState({ botId: input.botId, userId: input.userId });
       // Keep bare numbers reserved while a different numbered menu is awaiting a choice.
-      if (!noThemeLock(state?.data?.currentEngine) &&
+      const engine = isLineOperator(event, ctx.verified) ? state?.data?.currentEngine : DEFAULT_CONVERSATION_ENGINE;
+      if (!noThemeLock(engine) &&
           Array.isArray(state?.data?.pendingThemeConfirm?.candidates) &&
           state.data.pendingThemeConfirm.candidates.length > 0) return normal();
     }

@@ -97,4 +97,15 @@ async function update(record) {
 
 const isTicket = (row) => ["pending", "human", "replied", "closed"].includes(row.state);
 
-module.exports = { list, peek, add, update, isTicket };
+async function updateMany(records) {
+  const { client, spreadsheetId } = await ready();
+  const data = records.map(record => {
+    if (!Number.isInteger(record.row) || record.row < 2) throw new Error("Invalid handoff row");
+    return { range: `${tab}!A${record.row}:M${record.row}`, values: [fields.map(key => record[key] ?? "")] };
+  });
+  await client.spreadsheets.values.batchUpdate({
+    spreadsheetId, requestBody: { valueInputOption: "RAW", data },
+  });
+}
+
+module.exports = { list, peek, add, update, updateMany, isTicket };
