@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>栄一行動</title>
+  <link rel="stylesheet" href="action.css">
+  <script type="module" src="action.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/operator/action/"><span aria-hidden="true">↗</span> 栄一行動</a>
+    <nav aria-label="トップ切り替え"><a href="/operator/action/" aria-current="page">栄一行動</a><a href="/operator?view=line">LINE管理</a></nav>
+  </header>
+  <main>
+    <div id="status" role="status">台帳を読み込み中…</div>
+    <div id="content"></div>
+    <details id="settings">
+      <summary>起動時の画面</summary>
+      <form method="post" action="/operator/start-page">
+        <button name="page" value="action">栄一行動を最初に開く</button>
+        <button name="page" value="line">LINE管理を最初に開く</button>
+      </form>
+    </details>
+  </main>
+  <aside id="today" aria-label="今日の一手"></aside>
+  <dialog id="dialog"></dialog>
+</body>
+</html>

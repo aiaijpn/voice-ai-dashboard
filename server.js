@@ -14,6 +14,8 @@ const { warmV50 } = require("./services/v50");
 const { DEFAULT_CONVERSATION_ENGINE, usesLineConsent } = require("./services/conversationEngine/defaults");
 const { warmCommonSemantic } = require("./services/v40/semanticFaqRuntime");
 const operatorPanelRoutes = require("./routes/operatorPanel");
+const { createActionRouter } = require("./routes/actionBoard");
+const { createActionBoard } = require("./repositories/actionBoard");
 const operatorHistoryRoutes = require("./routes/operatorHistory");
 const { createNotificationApi, createNotificationUi } = require("./routes/operatorNotification");
 const { createInviteUi, consumeInviteCommand, consumeConnectionCommand, monitorDelivery } = require("./routes/notificationInvite");
@@ -75,6 +77,9 @@ app.use("/operator/conversations", basicAuth, operatorHistoryRoutes);
 app.use("/operator/notifications/invites", basicAuth, createInviteUi());
 app.use("/operator/notifications", basicAuth, createNotificationUi());
 app.use("/api/notifications", createNotificationApi());
+app.use("/operator/action", basicAuth, createActionRouter(createActionBoard({
+  spreadsheetId: process.env.ACTION_SPREADSHEET_ID?.trim() || process.env.SPREADSHEET_ID?.trim(),
+})));
 app.use("/operator", basicAuth, operatorPanelRoutes);
 
 // =============================
