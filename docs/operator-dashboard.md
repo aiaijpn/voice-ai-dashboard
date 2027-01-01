@@ -10,3 +10,11 @@
 トップと画面右上のメニューは管理画面共通。ユーザー別会話履歴は現在のLINE Botの保存済み会話を相手ごとにまとめ、呼び名・ID末尾・会話本文で検索できる。相談がなくても、履歴詳細から宛先帳に登録できる。会話や相談の状態は変更しない。LINE公式に友だち登録だけして、履歴が保存されていない人は表示しない。
 
 検証は `node --test test/test-operator-history.js test/test-operator-dashboard.js test/test-human-handoff.js test/test-automation-intake.js`。Renderで `/healthz` の `operatorDashboard: "user-history-v1"` と `/operator` の認証を確認する。切り戻しは今回のマージを取り消して再デプロイする。旧版は宛先帳タブを参照しないため、切り戻しで宛先帳を削除しない。
+
+## 栄一行動
+
+管理画面の「栄一行動」と「LINE管理」で切り替える。入口 `/operator` は初回にLINE管理を表示し、起動時の画面はブラウザごとに保存する。LINE管理の直接入口は `/operator?view=line`。
+
+台帳は管理画面の認証内で利用する。本番の `ACTION_SPREADSHEET_ID` に専用の非公開 Google Sheets を設定し、既存の Google サービスアカウントへそのファイルの編集権限を与える。初回保存で `operator_action_board` タブを作る。試作版のデータは管理画面の空の台帳へ読み込む。リビジョンによる競合防止は単一のアプリインスタンス内で動作する。
+
+ラケータは所有者が接続済みの Google Sheets から `operator_action_board!C1:C41` だけを読む。先頭セルは `eiichi-action-due-v1`。残りは１案件につき最大１セルで、日本時間の対応日を YYYYMMDD の数値にした値。値 1 は未設定日で今すぐ対応、空欄は対象なし。日本時間の当日以下の正の値を数える。完了済み施策、返信・入金待ち施策、案件全体が相手待ちの案件は除外する。ヘッダーのない台帳や、読み取れない台帳から件数を出さない。画面も同じ対応日データで計算する。

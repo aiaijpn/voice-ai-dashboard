@@ -42,7 +42,19 @@ function createOperatorRouter({
   const pending = new Map();
   router.use(origin);
 
+  router.post("/start-page", (req, res) => {
+    const page = req.body?.page;
+    if (!["line", "action"].includes(page)) return res.sendStatus(400);
+    res.cookie("operator_start_page", page, {
+      path: "/operator", sameSite: "lax", httpOnly: true,
+      secure: req.secure || req.get("origin")?.startsWith("https://"), maxAge: 365 * 24 * 60 * 60 * 1000,
+    });
+    return res.redirect(303, page === "action" ? "/operator/action/" : "/operator?view=line");
+  });
+
   router.get("/", (req, res) => {
+    const useAction = /(?:^|;\s*)operator_start_page=action(?:;|$)/.test(req.get("cookie") || "");
+    if (req.query.view !== "line" && useAction) return res.redirect("/operator/action/");
     const tone = tones[globalThis.OPERATOR_AI_TONE] || tones.polite;
     res.send(frame("相談対応", `<h2>相談対応</h2><p class="sub">まず、届いた相談と対応状況を確認。</p>
     <section class="card lead"><small>受付・引き継ぎ</small><h3>業務自動化相談の対応一覧</h3>
@@ -63,6 +75,8 @@ function createOperatorRouter({
       <section class="card"><h3>オペレータープロフィール</h3><form id="profile">
       <label class="label">AIが参照するプロフィール・方針<textarea id="profile-text" rows="8">${esc(profile.profile_text)}</textarea></label>
       <button type="submit">プロフィール保存</button><p id="profile-status" role="status">${esc(profile.updated_at ? "最終更新 " + profile.updated_at : "")}</p></form></section>
+      <section class="card"><h3>起動時の画面</h3>
+      <form method="post" action="/operator/start-page"><button name="page" value="line">LINE管理を最初に開く</button></form></section>
       <section class="card"><a class="btn" href="/operator/notifications">自分宛て通知の使い方</a></section>
       <section class="card"><details><summary>開発情報</summary><p>ADR-013C · routes/operatorPanel.js</p></details></section>
       <script>document.getElementById("profile").addEventListener("submit", async (e) => {
