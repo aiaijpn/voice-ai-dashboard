@@ -6,11 +6,13 @@ const express = require("express");
 const basicAuth = require("../middleware/basicAuth");
 const { createActionRouter } = require("../routes/actionBoard");
 const { createActionBoard } = require("../repositories/actionBoard");
+const { dueCount } = require("../services/actionBoard");
 const { createOperatorRouter } = require("../routes/operatorPanel");
 
 test("起動トップの選択、認証、共有台帳の保存と競合", async () => {
   let exists = false;
   let values = [];
+  let publishedDates = [];
   const options = {
     spreadsheetId: "fixture",
     getClient: () => ({
@@ -19,9 +21,11 @@ test("起動トップの選択、認証、共有台帳の保存と競合", async
         batchUpdate: async () => { exists = true; },
         values: {
           get: async () => ({ data: { values } }),
-          update: async (request) => {
-            assert.equal(request.valueInputOption, "RAW");
-            values = request.requestBody.values;
+          batchUpdate: async ({ requestBody }) => {
+            assert.equal(requestBody.valueInputOption, "RAW");
+            const [board, dates] = requestBody.data;
+            values = board.values;
+            publishedDates = dates.values;
           },
         },
       },
@@ -64,6 +68,7 @@ test("起動トップの選択、認証、共有台帳の保存と競合", async
     state.projects.push({ id: "p", name: "案件", featured: "t", tasks: [task], records: [] });
     assert.equal((await send(state)).status, 200);
     assert.equal((await send(state)).status, 409);
+    assert.deepEqual(publishedDates.slice(0, 3), [["eiichi-action-due-v1"], [20270108], [""]]);
     assert.equal((await createActionBoard(options).get()).projects[0].tasks[0].next, task.next);
     state.revision = 1;
     state.projects[0].records.push({ date: "2027-01-08", title: "記録", url: "javascript:alert(1)", summary: "" });
@@ -71,4 +76,19 @@ test("起動トップの選択、認証、共有台帳の保存と競合", async
     state.projects[0].records[0].url = "https://example.com/";
     assert.equal((await send(state)).status, 200);
   } finally { await new Promise((resolve) => server.close(resolve)); }
+});
+
+test("栄一の対応件数は日本時間で判定し、１案件につき１件だけ数える", () => {
+  const pending = (date, extra = {}) => ({ date, stage: 0, steps: ["確認"], wait: "", next: "確認する", ...extra });
+  const board = { projects: [
+    { status: { turn: "self" }, tasks: [pending("2027-01-08"), pending("2027-01-09"), pending("")] },
+    { tasks: [pending("2027-01-07"), pending("2027-01-06")] },
+    { tasks: [pending("2027-01-07", { wait: "reply" }), pending("2027-01-07", { stage: 1 })] },
+    { tasks: [pending("2027-01-07", { wait: "payment" })] },
+    { status: { turn: "other" }, tasks: [pending("2027-01-07")] },
+    { status: { turn: "self" }, tasks: [pending("")] },
+    { tasks: [pending("")] },
+  ] };
+  assert.equal(dueCount(board, new Date("2027-01-07T14:59:59Z")), 2);
+  assert.equal(dueCount(board, new Date("2027-01-07T15:00:00Z")), 3);
 });

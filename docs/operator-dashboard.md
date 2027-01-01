@@ -15,6 +15,6 @@
 
 管理画面の「栄一行動」と「LINE管理」で切り替える。入口 `/operator` は初回にLINE管理を表示し、起動時の画面はブラウザごとに保存する。LINE管理の直接入口は `/operator?view=line`。
 
-台帳は管理画面の認証内で利用する。`ACTION_SPREADSHEET_ID` を設定した場合はそのシート、未設定なら既存の `SPREADSHEET_ID` に保存する。同じサービスアカウントに追加先への編集権限が必要。利用開始前に保存先の共有範囲を確認する。初回保存で `operator_action_board` タブを作る。タブはアプリから更新する。リビジョンによる競合防止は単一のアプリインスタンス内で動作する。
+台帳は管理画面の認証内で利用する。本番の `ACTION_SPREADSHEET_ID` に専用の非公開 Google Sheets を設定し、既存の Google サービスアカウントへそのファイルの編集権限を与える。初回保存で `operator_action_board` タブを作る。試作版のデータは管理画面の空の台帳へ読み込む。リビジョンによる競合防止は単一のアプリインスタンス内で動作する。
 
-AIからの台帳参照やLINEへの自動通知は今後の機能。検証は `node --test test/test-action-board.js test/test-operator-dashboard.js test/test-operator-history.js`。
+ラケータは所有者が接続済みの Google Sheets から `operator_action_board!C1:C41` だけを読む。先頭セルは `eiichi-action-due-v1`。残りは１案件につき最大１セルで、日本時間の対応日を YYYYMMDD の数値にした値。値 1 は未設定日で今すぐ対応、空欄は対象なし。日本時間の当日以下の正の値を数える。完了済み施策、返信・入金待ち施策、案件全体が相手待ちの案件は除外する。ヘッダーのない台帳や、読み取れない台帳から件数を出さない。画面も同じ対応日データで計算する。

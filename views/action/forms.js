@@ -38,19 +38,39 @@ export function projectForm(project, handler) {
   open(project ? "案件を編集" : "案件を追加", input("案件名", "name", project?.name, { required: true, limit: 80 }), handler);
 }
 
+export const projectTurns = {
+  self: "栄一の手番",
+  other: "相手待ち",
+  active: "進行中",
+};
+
+export function projectStatusForm(project, handler) {
+  const turns = [["", "未設定（待ちの記録がなければ栄一が多忙）"], ...Object.entries(projectTurns)];
+  open(project.name + "の状況を更新",
+    select("いまの状況", "turn", turns, project.status?.turn ?? "")
+    + section("理由（何が止まっているか・何の返事を待っているか）", "reason", project.status?.reason, 160),
+    ({ turn, reason }) => {
+      reason = reason.trim();
+      if ((turn === "self" || turn === "other") && !reason) {
+        throw new Error("止まっている理由を入力してください。");
+      }
+      return handler(turn ? { turn, reason } : null);
+    });
+}
+
 const waits = [["", "なし"], ["reply", "返事待ち"], ["payment", "入金待ち"]];
 const stepOptions = (steps) => [...steps.map((step, index) => [index, step]), [steps.length, "すべて完了"]];
 const parseSteps = (text) => text.split("\n").map((line) => line.trim()).filter(Boolean);
 
 export function taskForm(task, handler) {
   const currentSteps = task?.steps || ["準備", "実行", "結果確認"];
-  const fields = input("課題名", "title", task?.title, { required: true, limit: 100 })
+  const fields = input("施策名", "title", task?.title, { required: true, limit: 100 })
     + section("工程（１行に１つ、最大８つ）", "steps", currentSteps.join("\n"), 199, true)
     + select("現在の工程", "stage", stepOptions(currentSteps), task?.stage || 0)
     + input("次の一手", "next", task?.next)
     + input("次に動く日", "date", task?.date, { type: "date" })
     + select("待ちの状態", "wait", waits, task?.wait);
-  open(task ? "課題を編集" : "課題を追加", fields, (data) => {
+  open(task ? "施策を編集" : "施策を追加", fields, (data) => {
     const steps = parseSteps(data.steps);
     if (!steps.length || steps.length > 8 || steps.some((item) => item.length > 24)) {
       throw new Error("工程を１〜８件、１件24文字以内で入力してください。");

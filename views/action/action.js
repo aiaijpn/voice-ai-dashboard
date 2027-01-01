@@ -1,4 +1,4 @@
-import { esc, projectForm, taskForm, resultForm, recordForm } from "./forms.js";
+import { esc, projectForm, projectStatusForm, taskForm, resultForm, recordForm } from "./forms.js";
 import { overview, projectView } from "./render.js";
 
 const content = document.querySelector("#content");
@@ -58,6 +58,11 @@ const actions = {
     draft.projects.push({ id: crypto.randomUUID(), name: name.trim(), featured: "", tasks: [], records: [] });
   })),
   "edit-project": () => projectForm(projectById(board), ({ name }) => withProject((project) => { project.name = name.trim(); })),
+  "project-status": (id) => projectStatusForm(projectById(board, id), (value) => commit((draft) => {
+    const project = projectById(draft, id);
+    if (value) project.status = value;
+    else delete project.status;
+  })),
   "new-task": () => taskForm(null, (values) => withProject((project) => {
     const task = { ...values, id: crypto.randomUUID(), history: [] };
     project.tasks.push(task);
@@ -96,7 +101,11 @@ content.addEventListener("change", async (event) => {
     if (file.size > 250000) throw new Error("初期データのサイズを確認してください。");
     const seed = JSON.parse(await file.text());
     if (!Array.isArray(seed.projects) || !seed.projects.length) throw new Error("案件のある初期データを選んでください。");
-    await commit((draft) => { draft.projects = seed.projects; });
+    await commit((draft) => {
+      draft.projects = seed.projects;
+      draft.focus = seed.focus ?? "";
+      draft.today = seed.today ?? null;
+    });
   } catch (error) { showStatus(error.message, true); }
   finally { event.target.value = ""; }
 });
@@ -117,7 +126,9 @@ content.addEventListener("click", async (event) => {
       move(id, order.indexOf(id) + Number(button.dataset.offset));
       render();
       content.querySelector(`[data-grab="${id}"]`)?.focus();
-    } else if (actions[button.dataset.op]) await actions[button.dataset.op](button.dataset.task);
+    } else if (actions[button.dataset.op]) {
+      await actions[button.dataset.op](button.dataset.targetProject ?? button.dataset.task);
+    }
   } catch (error) { showStatus(error.message, true); }
 });
 
@@ -155,4 +166,7 @@ try {
   board = await api();
   showStatus(projectId && !projectById(board) ? "指定の案件がありません。" : "");
   render();
+  if (location.hash.startsWith("#task-")) {
+    document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  }
 } catch (error) { showStatus(error.message, true); }

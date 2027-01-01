@@ -78,7 +78,7 @@ app.use("/operator/notifications/invites", basicAuth, createInviteUi());
 app.use("/operator/notifications", basicAuth, createNotificationUi());
 app.use("/api/notifications", createNotificationApi());
 app.use("/operator/action", basicAuth, createActionRouter(createActionBoard({
-  spreadsheetId: process.env.ACTION_SPREADSHEET_ID?.trim() || process.env.SPREADSHEET_ID?.trim(),
+  spreadsheetId: process.env.ACTION_SPREADSHEET_ID?.trim(),
 })));
 app.use("/operator", basicAuth, operatorPanelRoutes);
 

@@ -2,6 +2,8 @@
 
 const { createSheetsClient } = require("./conversationRepository");
 
+const { dueDates } = require("../services/actionBoard");
+
 const tab = "operator_action_board";
 const range = tab + "!A1:A25";
 
@@ -44,8 +46,17 @@ function createActionBoard({ getClient = createSheetsClient, spreadsheetId } = {
       const values = Array.from({ length: 25 }, (_, index) => [
         index === 0 ? "eiichi-action-v1" : (chunks[index - 1] || ""),
       ]);
-      await spreadsheets.values.update({
-        spreadsheetId, range, valueInputOption: "RAW", requestBody: { values },
+      const dates = dueDates(updated);
+      const projection = [["eiichi-action-due-v1"], ...Array.from({ length: 40 }, (_, index) => [dates[index] ?? ""])];
+      await spreadsheets.values.batchUpdate({
+        spreadsheetId,
+        requestBody: {
+          valueInputOption: "RAW",
+          data: [
+            { range, values },
+            { range: tab + "!C1:C41", values: projection },
+          ],
+        },
       });
       return updated;
     }),
